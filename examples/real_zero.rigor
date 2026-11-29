@@ -5,3 +5,15 @@ theorem real_zero_eq_zero : Real.eq Real.zero Real.zero := by
 
 theorem complex_i_im : Complex.im Complex.i = Real.one := by
   exact Complex.i_im
+
+theorem rat_abs_nonneg_example (given x : Rat) : Rat.le Rat.zero (Rat.abs x) := by
+  solve rat
+
+theorem real_addseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.addSeq x y n) := by
+  exact Real.addSeq_valid x y x.valid y.valid n
+
+theorem real_mulseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.mulSeq x y n) := by
+  exact Real.mulSeq_valid x y x.valid y.valid n
+
+theorem real_negseq_valid_example (given x : Real) (given n : Nat) : Rat.valid (Real.negSeq x n) := by
+  exact Real.negSeq_valid x x.valid n

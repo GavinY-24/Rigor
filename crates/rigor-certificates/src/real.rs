@@ -381,6 +381,15 @@ fn lam_nats(names: &[&str], body: NExpr) -> NExpr {
 fn real_seq(x: NExpr) -> NExpr {
     NExpr::Proj("Real".to_string(), 0, Box::new(x))
 }
+fn real_valid(x: NExpr) -> NExpr {
+    NExpr::Proj("Real".to_string(), 1, Box::new(x))
+}
+fn real_cauchy(x: NExpr) -> NExpr {
+    NExpr::Proj("Real".to_string(), 2, Box::new(x))
+}
+fn rat_mul(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Rat.mul"), &[x, y])
+}
 fn complex_proj(x: NExpr, idx: u32) -> NExpr {
     NExpr::Proj("Complex".to_string(), idx, Box::new(x))
 }
@@ -453,6 +462,18 @@ impl RatEncode {
             }
         }
     }
+    fn z_abs_encoded(&mut self, x: &ZPoly) -> ZPoly {
+        // Mirror `Z.abs`: `ofNat ((pos - neg) + (neg - pos))`. Truncated
+        // subtraction is outside the semiring polynomial language, so the
+        // exact arithmetic expression is represented as one definitional atom.
+        let pos = poly_to_nexpr(&x.pos, &self.vars);
+        let neg = poly_to_nexpr(&x.neg, &self.vars);
+        let forward = apps(c("Nat.sub"), &[pos.clone(), neg.clone()]);
+        let backward = apps(c("Nat.sub"), &[neg, pos]);
+        let sum = nat_add(forward, backward);
+        ZPoly::of_nat(self.atom(&sum))
+    }
+
     fn z(&mut self, e: &NExpr) -> Result<ZPoly, String> {
         if let NExpr::Const(name, _) = e {
             if name == "Z.zero" {
@@ -475,6 +496,10 @@ impl RatEncode {
                     return Ok(a.add(b));
                 }
                 ("Z.neg", 1) => return Ok(self.z(&args[0])?.neg()),
+                ("Z.abs", 1) => {
+                    let a = self.z(&args[0])?;
+                    return Ok(self.z_abs_encoded(&a));
+                }
                 ("Z.sub", 2) => {
                     let a = self.z(&args[0])?;
                     let b = self.z(&args[1])?.neg();
@@ -521,6 +546,13 @@ impl RatEncode {
                         num: self.z(&args[0])?,
                         den: self.nat(&args[1])?,
                     })
+                }
+                ("Rat.abs", 1) => {
+                    let a = self.rat(&args[0])?;
+                    return Ok(QPoly {
+                        num: self.z_abs_encoded(&a.num),
+                        den: a.den,
+                    });
                 }
                 ("Rat.add", 2) => {
                     let a = self.rat(&args[0])?;
@@ -1484,6 +1516,60 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         lam("x", rat(), nat_le(lit(1), den(v("x")))),
     )?;
 
+    // Validity is compatible with the arithmetic operations. For addition
+    // and multiplication the output denominator is the product of the input
+    // denominators; negation preserves it definitionally.
+    for (thm_name, op_name) in [("Rat.add_valid", "Rat.add"), ("Rat.mul_valid", "Rat.mul")] {
+        let ty = pi(
+            "x",
+            rat(),
+            pi(
+                "y",
+                rat(),
+                pi(
+                    "hx",
+                    rat_valid(v("x")),
+                    pi(
+                        "hy",
+                        rat_valid(v("y")),
+                        rat_valid(apps(c(op_name), &[v("x"), v("y")])),
+                    ),
+                ),
+            ),
+        );
+        let val = lam(
+            "x",
+            rat(),
+            lam(
+                "y",
+                rat(),
+                lam(
+                    "hx",
+                    rat_valid(v("x")),
+                    lam(
+                        "hy",
+                        rat_valid(v("y")),
+                        apps(
+                            c("Nat.one_le_mul"),
+                            &[den(v("x")), den(v("y")), v("hx"), v("hy")],
+                        ),
+                    ),
+                ),
+            ),
+        );
+        add_thm(k, thm_name, ty, val)?;
+    }
+    add_thm(
+        k,
+        "Rat.neg_valid",
+        pi("x", rat(), pi("hx", rat_valid(v("x")), rat_valid(rat_neg(v("x"))))),
+        lam(
+            "x",
+            rat(),
+            lam("hx", rat_valid(v("x")), v("hx")),
+        ),
+    )?;
+
     // Strict integer and rational order in common-denominator form.
     add_def(
         k,
@@ -1604,6 +1690,204 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             "x",
             c("Real"),
             lam("y", c("Real"), close(real_seq(v("x")), real_seq(v("y")))),
+        ),
+    )?;
+
+    // Pointwise arithmetic on Cauchy representative sequences. Their
+    // denominator-validity proofs are independent of convergence and already
+    // kernel-checkable; the convergence proofs are the ordered-field layer.
+    let seq_valid_ty = |seq: NExpr| pi("n", nat(), rat_valid(app(seq, v("n"))));
+    add_def(
+        k,
+        "Real.addSeq",
+        pi("x", c("Real"), pi("y", c("Real"), rat_seq_ty())),
+        lam(
+            "x",
+            c("Real"),
+            lam(
+                "y",
+                c("Real"),
+                lam(
+                    "n",
+                    nat(),
+                    rat_add(
+                        app(real_seq(v("x")), v("n")),
+                        app(real_seq(v("y")), v("n")),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+    add_thm(
+        k,
+        "Real.addSeq_valid",
+        pi(
+            "x",
+            c("Real"),
+            pi(
+                "y",
+                c("Real"),
+                pi(
+                    "hvx",
+                    seq_valid_ty(real_seq(v("x"))),
+                    pi(
+                        "hvy",
+                        seq_valid_ty(real_seq(v("y"))),
+                        pi(
+                            "n",
+                            nat(),
+                            rat_valid(app(apps(c("Real.addSeq"), &[v("x"), v("y")]), v("n"))),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        lam(
+            "x",
+            c("Real"),
+            lam(
+                "y",
+                c("Real"),
+                lam(
+                    "hvx",
+                    seq_valid_ty(real_seq(v("x"))),
+                    lam(
+                        "hvy",
+                        seq_valid_ty(real_seq(v("y"))),
+                        lam(
+                            "n",
+                            nat(),
+                            apps(
+                                c("Rat.add_valid"),
+                                &[
+                                    app(real_seq(v("x")), v("n")),
+                                    app(real_seq(v("y")), v("n")),
+                                    app(v("hvx"), v("n")),
+                                    app(v("hvy"), v("n")),
+                                ],
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+    add_def(
+        k,
+        "Real.mulSeq",
+        pi("x", c("Real"), pi("y", c("Real"), rat_seq_ty())),
+        lam(
+            "x",
+            c("Real"),
+            lam(
+                "y",
+                c("Real"),
+                lam(
+                    "n",
+                    nat(),
+                    rat_mul(
+                        app(real_seq(v("x")), v("n")),
+                        app(real_seq(v("y")), v("n")),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+    add_thm(
+        k,
+        "Real.mulSeq_valid",
+        pi(
+            "x",
+            c("Real"),
+            pi(
+                "y",
+                c("Real"),
+                pi(
+                    "hvx",
+                    seq_valid_ty(real_seq(v("x"))),
+                    pi(
+                        "hvy",
+                        seq_valid_ty(real_seq(v("y"))),
+                        pi(
+                            "n",
+                            nat(),
+                            rat_valid(app(apps(c("Real.mulSeq"), &[v("x"), v("y")]), v("n"))),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        lam(
+            "x",
+            c("Real"),
+            lam(
+                "y",
+                c("Real"),
+                lam(
+                    "hvx",
+                    seq_valid_ty(real_seq(v("x"))),
+                    lam(
+                        "hvy",
+                        seq_valid_ty(real_seq(v("y"))),
+                        lam(
+                            "n",
+                            nat(),
+                            apps(
+                                c("Rat.mul_valid"),
+                                &[
+                                    app(real_seq(v("x")), v("n")),
+                                    app(real_seq(v("y")), v("n")),
+                                    app(v("hvx"), v("n")),
+                                    app(v("hvy"), v("n")),
+                                ],
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+    add_def(
+        k,
+        "Real.negSeq",
+        pi("x", c("Real"), rat_seq_ty()),
+        lam(
+            "x",
+            c("Real"),
+            lam("n", nat(), rat_neg(app(real_seq(v("x")), v("n")))),
+        ),
+    )?;
+    add_thm(
+        k,
+        "Real.negSeq_valid",
+        pi(
+            "x",
+            c("Real"),
+            pi(
+                "hvx",
+                seq_valid_ty(real_seq(v("x"))),
+                pi(
+                    "n",
+                    nat(),
+                    rat_valid(app(app(c("Real.negSeq"), v("x")), v("n"))),
+                ),
+            ),
+        ),
+        lam(
+            "x",
+            c("Real"),
+            lam(
+                "hvx",
+                seq_valid_ty(real_seq(v("x"))),
+                lam(
+                    "n",
+                    nat(),
+                    apps(
+                        c("Rat.neg_valid"),
+                        &[app(real_seq(v("x")), v("n")), app(v("hvx"), v("n"))],
+                    ),
+                ),
+            ),
         ),
     )?;
 

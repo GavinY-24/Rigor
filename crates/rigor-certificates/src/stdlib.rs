@@ -1070,6 +1070,31 @@ pub fn nat_congr(f: NExpr, h: NExpr, a: NExpr, b: NExpr) -> NExpr {
     apps(c("congrArg"), &[nat(), nat(), f, a, b, h])
 }
 
+/// Convert an equality `a = b` into the reflexive ordering proof `a <= b`.
+pub fn nat_le_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
+    let le = |x: NExpr, y: NExpr| apps(c("Nat.le"), &[x, y]);
+    let motive = lam(
+        "__nle_m",
+        nat(),
+        lam(
+            "__nle_h",
+            eq(nat(), a.clone(), v("__nle_m")),
+            le(a.clone(), v("__nle_m")),
+        ),
+    );
+    apps(
+        cl("Eq.rec", vec![u_succ(u0()), u0()]),
+        &[
+            nat(),
+            a.clone(),
+            motive,
+            apps(c("Nat.le.refl"), &[a]),
+            b,
+            eq_proof,
+        ],
+    )
+}
+
 // ---------- Nat lemmas (all proved by recursor terms) ----------
 
 fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
@@ -1670,6 +1695,59 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
         ),
     );
     add_thm(k, "Nat.le_add_right", ty, val)?;
+
+    // one_le_mul : ∀ a b, le 1 a -> le 1 b -> le 1 (a*b).
+    // Chain: 1 <= a = a*1 <= a*b, using multiplication monotonicity in the
+    // right argument and the checked `mul_one` ring lemma.
+    let ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "ha",
+                le(lit_nat(1), v("a")),
+                pi("hb", le(lit_nat(1), v("b")), le(lit_nat(1), mul_nat(v("a"), v("b")))),
+            ),
+        ),
+    );
+    let val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "ha",
+                le(lit_nat(1), v("a")),
+                lam(
+                    "hb",
+                    le(lit_nat(1), v("b")),
+                    {
+                        let a1 = mul_nat(v("a"), lit_nat(1));
+                        let ab = mul_nat(v("a"), v("b"));
+                        let mul_one = apps(c("Nat.mul_one"), &[v("a")]);
+                        let eq_a_a1 = nat_symm(mul_one, a1.clone(), v("a"));
+                        let h_a_a1 = nat_le_of_eq(v("a"), a1.clone(), eq_a_a1);
+                        let h_mul = apps(
+                            c("Nat.mul_le_mul_left"),
+                            &[v("a"), lit_nat(1), v("b"), v("hb")],
+                        );
+                        let h_to_a1 = apps(
+                            c("Nat.le_trans"),
+                            &[lit_nat(1), v("a"), a1.clone(), v("ha"), h_a_a1],
+                        );
+                        apps(
+                            c("Nat.le_trans"),
+                            &[lit_nat(1), a1, ab, h_to_a1, h_mul],
+                        )
+                    },
+                ),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.one_le_mul", ty, val)?;
     Ok(())
 }
 
