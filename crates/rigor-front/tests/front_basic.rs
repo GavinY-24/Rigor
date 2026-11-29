@@ -249,6 +249,34 @@ theorem div_nonzero_setoid (given x : Rat) (assuming h : (Rat.eqv x Rat.zero) ->
 }
 
 #[test]
+fn shared_definitions_and_cross_product_bounds() {
+    let mut lines = vec!["module Demo".to_string(), "def a0 : Nat := 1".to_string()];
+    for i in 1..=24 {
+        lines.push(format!("def a{i} : Nat := a{} + a{}", i - 1, i - 1));
+    }
+    lines.push("theorem shared_same : Rat.eqv (Rat.ofNat a24) (Rat.ofNat a24) := by
+  solve rat".to_string());
+    verify_ok(&lines.join("
+"));
+
+    let mut factor = "x".to_string();
+    for _ in 1..15 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem cross_too_large (given x : Z) : Rat.eqv (Rat.mk {factor} 1) Rat.one := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized rational cross product unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("cross-product expansion is too large"), "unexpected error: {err}");
+}
+
+#[test]
 fn integer_product_chain_scaling() {
     let mut factor = "x".to_string();
     for _ in 1..24 {

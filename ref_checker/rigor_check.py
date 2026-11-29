@@ -634,12 +634,40 @@ class Kernel:
                 return e
             e = nxt
 
-    def nat_literal_op(self, name, args):
+    def expr_is_closed(self, e):
+        tag = e[0]
+        if tag == "bvar":
+            return False
+        if tag in ("pi", "lam", "app"):
+            return self.expr_is_closed(e[-2]) and self.expr_is_closed(e[-1])
+        if tag == "let":
+            return self.expr_is_closed(e[1]) and self.expr_is_closed(e[2]) and self.expr_is_closed(e[3])
+        if tag == "proj":
+            return self.expr_is_closed(e[3])
+        return True
+
+    def nat_literal_op(self, ctx, name, args):
         def lit(a):
-            return a[1] if a[0] == "litnat" else None
+            if a[0] == "litnat":
+                return a[1]
+            # Match the Rust kernel: nested closed arithmetic is reduced in
+            # strict subterms before deciding whether this operation is a
+            # literal operation.
+            if not self.expr_is_closed(a):
+                return None
+            try:
+                w = self.whnf(ctx, a)
+            except KError:
+                return None
+            return w[1] if w[0] == "litnat" else None
 
         if len(args) < 2:
             return None
+        if name == "Nat.mul" and args[0][0] == "litnat" and args[0][1] == 0:
+            result = ("litnat", 0)
+            for a in args[2:]:
+                result = ("app", result, a)
+            return result
         a, b = lit(args[0]), lit(args[1])
         if a is None or b is None:
             return None
@@ -679,7 +707,7 @@ class Kernel:
                 return result
             if head[0] == "const":
                 name, levels = head[1], head[2]
-                r = self.nat_literal_op(name, args)
+                r = self.nat_literal_op(ctx, name, args)
                 if r is not None:
                     return r
                 decl = self.env.get(name)

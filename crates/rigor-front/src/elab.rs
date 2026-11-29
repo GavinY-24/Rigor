@@ -1671,47 +1671,93 @@ impl Elab {
         Some(to_named(&self.kernel.arena, &self.kernel.names, value, &mut Vec::new()))
     }
 
+    fn nexpr_size(e: &NExpr) -> usize {
+        match e {
+            NExpr::Var(_) | NExpr::Const(_, _) | NExpr::Sort(_) | NExpr::LitNat(_) | NExpr::LitStr(_) => 1,
+            NExpr::Pi(_, _, a, b) | NExpr::Lam(_, _, a, b) | NExpr::App(a, b) => 1usize
+                .saturating_add(Self::nexpr_size(a))
+                .saturating_add(Self::nexpr_size(b)),
+            NExpr::Let(_, t, v, b) => 1usize
+                .saturating_add(Self::nexpr_size(t))
+                .saturating_add(Self::nexpr_size(v))
+                .saturating_add(Self::nexpr_size(b)),
+            NExpr::Proj(_, _, a) => 1usize.saturating_add(Self::nexpr_size(a)),
+        }
+    }
+
     /// Delta-expand nullary user arithmetic constants before passing a goal to
-    /// the reflective solvers. The kernel would unfold these constants during
-    /// conversion, but the solver's syntax-directed encoder otherwise treats
-    /// their projections as opaque variables and loses closedness.
-    fn unfold_solver_constants(&self, e: &NExpr, cache: &mut HashMap<String, Option<NExpr>>) -> NExpr {
+    /// the reflective solvers. Expansion is budgeted because definitions can
+    /// reuse earlier definitions; without sharing, naïve substitution can be
+    /// exponentially large even though the source term is small.
+    fn unfold_solver_constants(
+        &self,
+        e: &NExpr,
+        cache: &mut HashMap<String, Option<(NExpr, usize)>>,
+        budget: &mut usize,
+    ) -> NExpr {
+        if *budget == 0 {
+            return e.clone();
+        }
         match e {
             NExpr::Const(name, levels) if levels.is_empty() => {
                 if !cache.contains_key(name) {
-                    let unfolded = self.nullary_arithmetic_definition(name)
-                        .map(|body| self.unfold_solver_constants(&body, cache));
+                    let unfolded = self.nullary_arithmetic_definition(name).map(|body| {
+                        let body = self.unfold_solver_constants(&body, cache, budget);
+                        let size = Self::nexpr_size(&body);
+                        (body, size)
+                    });
                     cache.insert(name.clone(), unfolded);
                 }
-                cache.get(name).cloned().flatten().unwrap_or_else(|| e.clone())
+                match cache.get(name) {
+                    Some(Some((body, size))) if *budget >= *size => {
+                        *budget -= size;
+                        body.clone()
+                    }
+                    _ => e.clone(),
+                }
             }
-            NExpr::Pi(x, info, dom, cod) => NExpr::Pi(
-                x.clone(),
-                info.clone(),
-                Box::new(self.unfold_solver_constants(dom, cache)),
-                Box::new(self.unfold_solver_constants(cod, cache)),
-            ),
-            NExpr::Lam(x, info, dom, body) => NExpr::Lam(
-                x.clone(),
-                info.clone(),
-                Box::new(self.unfold_solver_constants(dom, cache)),
-                Box::new(self.unfold_solver_constants(body, cache)),
-            ),
-            NExpr::App(f, a) => NExpr::App(
-                Box::new(self.unfold_solver_constants(f, cache)),
-                Box::new(self.unfold_solver_constants(a, cache)),
-            ),
-            NExpr::Let(x, ty, val, body) => NExpr::Let(
-                x.clone(),
-                Box::new(self.unfold_solver_constants(ty, cache)),
-                Box::new(self.unfold_solver_constants(val, cache)),
-                Box::new(self.unfold_solver_constants(body, cache)),
-            ),
-            NExpr::Proj(s, i, inner) => NExpr::Proj(
-                s.clone(),
-                *i,
-                Box::new(self.unfold_solver_constants(inner, cache)),
-            ),
+            NExpr::Pi(x, info, dom, cod) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Pi(
+                    x.clone(),
+                    info.clone(),
+                    Box::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Box::new(self.unfold_solver_constants(cod, cache, budget)),
+                )
+            }
+            NExpr::Lam(x, info, dom, body) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Lam(
+                    x.clone(),
+                    info.clone(),
+                    Box::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Box::new(self.unfold_solver_constants(body, cache, budget)),
+                )
+            }
+            NExpr::App(f, a) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::App(
+                    Box::new(self.unfold_solver_constants(f, cache, budget)),
+                    Box::new(self.unfold_solver_constants(a, cache, budget)),
+                )
+            }
+            NExpr::Let(x, ty, val, body) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Let(
+                    x.clone(),
+                    Box::new(self.unfold_solver_constants(ty, cache, budget)),
+                    Box::new(self.unfold_solver_constants(val, cache, budget)),
+                    Box::new(self.unfold_solver_constants(body, cache, budget)),
+                )
+            }
+            NExpr::Proj(sname, i, inner) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Proj(
+                    sname.clone(),
+                    *i,
+                    Box::new(self.unfold_solver_constants(inner, cache, budget)),
+                )
+            }
             _ => e.clone(),
         }
     }
@@ -1744,8 +1790,17 @@ impl Elab {
                 Ok(())
             }
             SolveKind::Rat => {
-                let mut cache = HashMap::new();
-                let target = self.unfold_solver_constants(&goal.target, &mut cache);
+                let (original_head, original_args) = spine(&goal.target);
+                let target = if matches!(&original_head, NExpr::Const(n, _) if n == "Rat.eqv")
+                    && original_args.len() == 2
+                    && original_args[0] == original_args[1]
+                {
+                    goal.target.clone()
+                } else {
+                    let mut cache = HashMap::new();
+                    let mut budget = 20_000usize;
+                    self.unfold_solver_constants(&goal.target, &mut cache, &mut budget)
+                };
                 let (head, args) = spine(&target);
                 let proof = match (&head, args.len()) {
                     (NExpr::Const(n, _), 2) if n == "Rat.eqv" => rat_eqv_proof(&args[0], &args[1])?,
@@ -1764,9 +1819,16 @@ impl Elab {
                     (NExpr::Const(n, _), 2) if n == "Z.eqv" => {}
                     _ => return Err("solve z: goal is not a Z.eqv".into()),
                 }
-                let mut cache = HashMap::new();
-                let lhs = self.unfold_solver_constants(&args[0], &mut cache);
-                let rhs = self.unfold_solver_constants(&args[1], &mut cache);
+                let (lhs, rhs) = if args[0] == args[1] {
+                    (args[0].clone(), args[1].clone())
+                } else {
+                    let mut cache = HashMap::new();
+                    let mut budget = 20_000usize;
+                    (
+                        self.unfold_solver_constants(&args[0], &mut cache, &mut budget),
+                        self.unfold_solver_constants(&args[1], &mut cache, &mut budget),
+                    )
+                };
                 let proof = z_eqv_proof(&lhs, &rhs)?;
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);

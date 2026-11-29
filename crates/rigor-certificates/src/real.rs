@@ -168,10 +168,17 @@ impl QPoly {
 fn zpoly_eqv_sides(a: ZPoly, b: ZPoly) -> (PolyExpr, PolyExpr) {
     (padd(a.pos, b.neg), padd(b.pos, a.neg))
 }
-fn qpoly_eqv_sides(a: QPoly, b: QPoly) -> (PolyExpr, PolyExpr) {
+fn qpoly_cross_checked(a: QPoly, b: QPoly) -> Result<(ZPoly, ZPoly), String> {
     let left = a.num.mul(ZPoly::of_nat(b.den));
     let right = b.num.mul(ZPoly::of_nat(a.den));
-    zpoly_eqv_sides(left, right)
+    if left.too_large || right.too_large {
+        return Err("solve rat: cross-product expansion is too large".into());
+    }
+    Ok((left, right))
+}
+fn qpoly_eqv_sides(a: QPoly, b: QPoly) -> Result<(PolyExpr, PolyExpr), String> {
+    let (left, right) = qpoly_cross_checked(a, b)?;
+    Ok(zpoly_eqv_sides(left, right))
 }
 fn poly_closed_value(e: &PolyExpr) -> Option<BigUint> {
     match e {
@@ -609,7 +616,7 @@ pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
     if l.num.too_large || r.num.too_large {
         return Err("solve rat: raw product expansion is too large".into());
     }
-    let (lp, rp) = qpoly_eqv_sides(l, r);
+    let (lp, rp) = qpoly_eqv_sides(l, r)?;
     let mut proof = crate::poly::poly_identity_proof(&lp, &rp, &enc.vars)?;
     for i in (0..enc.atoms.len()).rev() {
         let atom = enc.atoms[i].clone();
@@ -626,10 +633,8 @@ pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
     Ok(proof)
 }
 
-fn qpoly_order_cross(a: QPoly, b: QPoly) -> (ZPoly, ZPoly) {
-    let left = a.num.mul(ZPoly::of_nat(b.den));
-    let right = b.num.mul(ZPoly::of_nat(a.den));
-    (left, right)
+fn qpoly_order_cross(a: QPoly, b: QPoly) -> Result<(ZPoly, ZPoly), String> {
+    qpoly_cross_checked(a, b)
 }
 fn nat_le_closed_proof(small: BigUint, large: &BigUint) -> Result<NExpr, String> {
     if small.cmp(large) == std::cmp::Ordering::Greater {
@@ -658,7 +663,7 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
     if !enc.atoms.is_empty() {
         return Err("closed rational order solver found non-closed terms".into());
     }
-    let (a, b) = qpoly_order_cross(l, r);
+    let (a, b) = qpoly_order_cross(l, r)?;
     let mut small = poly_closed_value(&padd(a.pos.clone(), b.neg.clone()))
         .ok_or("non-closed rational order left side")?;
     let large = poly_closed_value(&padd(b.pos.clone(), a.neg.clone()))

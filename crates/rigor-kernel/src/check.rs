@@ -579,6 +579,20 @@ impl Kernel {
         }
     }
 
+    fn expr_is_closed(&self, e: ExprId) -> bool {
+        match self.arena.get_clone(e) {
+            Expr::BVar(_) => false,
+            Expr::Pi(_, _, a, b) | Expr::Lam(_, _, a, b) | Expr::App(a, b) => {
+                self.expr_is_closed(a) && self.expr_is_closed(b)
+            }
+            Expr::Let(_, t, v, b) => {
+                self.expr_is_closed(t) && self.expr_is_closed(v) && self.expr_is_closed(b)
+            }
+            Expr::Proj(_, _, a) => self.expr_is_closed(a),
+            _ => true,
+        }
+    }
+
     fn nat_literal_op(&mut self, ctx: &Context, name: NameId, args: &[ExprId]) -> Option<ExprId> {
         let n = self.names.display(name);
         let lit = |k: &mut Self, e: ExprId| -> Option<BigUint> {
@@ -586,10 +600,14 @@ impl Kernel {
                 Expr::LitNat(v) => Some(v),
                 _ => {
                     // Arithmetic operands are usually nested closed arithmetic
-                    // (`x*y + z*w`). Reduce those strict subterms before giving
+                    // (`x*y + z*w`). Reduce closed strict subterms before giving
                     // up; otherwise the outer operation unfolds to Nat.rec and
                     // materializes unary chains even though every operand is a
-                    // small binary literal.
+                    // small binary literal. Open operands are left for the
+                    // recursor semantics so lazy cases can discard them.
+                    if !k.expr_is_closed(e) {
+                        return None;
+                    }
                     let w = k.whnf(ctx, e).ok()?;
                     match k.arena.get_clone(w) {
                         Expr::LitNat(v) => Some(v),
@@ -598,6 +616,20 @@ impl Kernel {
                 }
             }
         };
+        if n == "Nat.mul" && args.len() >= 2 {
+            if let Expr::LitNat(v) = self.arena.get_clone(args[0]) {
+                if v.is_zero() {
+                    // Nat.mul recurses on its first argument, so zero discards
+                    // the second without evaluating it. This is both the
+                    // recursor semantics and an important laziness optimization.
+                    let mut rest = self.arena.intern(Expr::LitNat(BigUint::zero()));
+                    for &a in args.iter().skip(2) {
+                        rest = self.arena.app(rest, a);
+                    }
+                    return Some(rest);
+                }
+            }
+        }
         let result: BigUint = match n.as_str() {
             "Nat.add" if args.len() >= 2 => {
                 lit(self, args[0])?.add(&lit(self, args[1])?)

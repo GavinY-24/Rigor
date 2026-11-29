@@ -92,6 +92,10 @@ theorem pow_ex : Nat.pow 2 10 = 1024 := by
   trivial
 theorem mixed_ex : Nat.pow 3 3 + Nat.mod 10 3 = 28 := by
   trivial
+theorem nested_literal_ex : (100000 + 1) + 1 = 100002 := by
+  trivial
+theorem lazy_zero_mul_ex (given f : Nat -> Nat) : 0 * (f (f (f 0))) = 0 := by
+  trivial
 "#;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
