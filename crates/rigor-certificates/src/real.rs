@@ -8,7 +8,7 @@
 
 use crate::poly::PolyExpr;
 use rigor_kernel::*;
-use rigor_spec::BigUint;
+use rigor_spec::{BigInt, BigRat, BigUint};
 
 fn v(s: &str) -> NExpr {
     NExpr::var(s)
@@ -135,6 +135,49 @@ fn qpoly_eqv_sides(a: QPoly, b: QPoly) -> (PolyExpr, PolyExpr) {
     let right = b.num.mul(ZPoly::of_nat(a.den));
     zpoly_eqv_sides(left, right)
 }
+fn poly_closed_value(e: &PolyExpr) -> Option<BigUint> {
+    match e {
+        PolyExpr::Const(v) => Some(v.clone()),
+        PolyExpr::Add(a, b) => Some(poly_closed_value(a)?.add(&poly_closed_value(b)?)),
+        PolyExpr::Mul(a, b) => Some(poly_closed_value(a)?.mul(&poly_closed_value(b)?)),
+        PolyExpr::Pow(a, n) => {
+            let mut out = BigUint::one();
+            let base = poly_closed_value(a)?;
+            for _ in 0..*n {
+                out = out.mul(&base);
+            }
+            Some(out)
+        }
+        PolyExpr::Var(_) => None,
+    }
+}
+fn qpoly_closed_value(q: &QPoly) -> Option<BigRat> {
+    let pos = poly_closed_value(&q.num.pos)?;
+    let neg = poly_closed_value(&q.num.neg)?;
+    let den = poly_closed_value(&q.den)?;
+    if den.is_zero() {
+        return None;
+    }
+    let num = BigInt::from_biguint(pos).sub(&BigInt::from_biguint(neg));
+    BigRat::new(num, BigInt::from_biguint(den))
+}
+fn qpoly_from_closed(v: &BigRat) -> QPoly {
+    let (pos, neg) = if v.num.negative {
+        (BigUint::zero(), v.num.mag.clone())
+    } else {
+        (v.num.mag.clone(), BigUint::zero())
+    };
+    QPoly {
+        num: ZPoly { pos: PolyExpr::Const(pos), neg: PolyExpr::Const(neg) },
+        den: PolyExpr::Const(v.den.clone()),
+    }
+}
+fn qpoly_closed_inv(q: &QPoly) -> Option<QPoly> {
+    let v = qpoly_closed_value(q)?;
+    let inv = BigRat::one().div(&v)?;
+    Some(qpoly_from_closed(&inv))
+}
+
 fn zpoly_var(pos: usize, neg: usize) -> ZPoly {
     ZPoly {
         pos: pv(pos),
@@ -471,6 +514,20 @@ impl RatEncode {
                     let a = self.rat(&args[0])?;
                     let b = self.rat(&args[1])?;
                     return Ok(a.mul(b));
+                }
+                ("Rat.inv", 1) => {
+                    let a = self.rat(&args[0])?;
+                    return qpoly_closed_inv(&a).ok_or_else(|| {
+                        String::from("solve rat: inverse is supported only for nonzero closed rational terms")
+                    });
+                }
+                ("Rat.div", 2) => {
+                    let a = self.rat(&args[0])?;
+                    let b = self.rat(&args[1])?;
+                    let inv = qpoly_closed_inv(&b).ok_or_else(|| {
+                        String::from("solve rat: division is supported only by nonzero closed rational terms")
+                    })?;
+                    return Ok(a.mul(inv));
                 }
                 _ => {}
             }

@@ -10,7 +10,7 @@ use crate::env::{CtorInfo, Decl, DeclKind, Env, InductiveInfo, RecursorInfo, Red
 use crate::expr::{pi_telescope, spine, BinderInfo, Expr, ExprArena, ExprId, NameArena, NameId};
 use crate::level::Level;
 use rigor_spec::BigUint;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 #[derive(Debug, Clone)]
@@ -86,6 +86,7 @@ pub struct Kernel {
     pub env: Env,
     pub budget: Budget,
     pub quot_used: bool,
+    infer_cache: HashMap<(ExprId, Vec<(ExprId, Option<ExprId>)>), ExprId>,
 }
 
 impl Default for Kernel {
@@ -102,6 +103,7 @@ impl Kernel {
             env: Env::new(),
             budget: Budget::default(),
             quot_used: false,
+            infer_cache: HashMap::new(),
         }
     }
 
@@ -164,6 +166,19 @@ impl Kernel {
     // ---------- typing ----------
 
     pub fn infer(&mut self, ctx: &Context, e: ExprId) -> KResult<ExprId> {
+        let key = (
+            e,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if let Some(hit) = self.infer_cache.get(&key) {
+            return Ok(*hit);
+        }
+        let out = self.infer_uncached(ctx, e)?;
+        self.infer_cache.insert(key, out);
+        Ok(out)
+    }
+
+    fn infer_uncached(&mut self, ctx: &Context, e: ExprId) -> KResult<ExprId> {
         self.budget.tick()?;
         match self.arena.get_clone(e) {
             Expr::BVar(i) => {
