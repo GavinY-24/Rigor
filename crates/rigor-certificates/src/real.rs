@@ -873,6 +873,11 @@ fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
 }
 
 const ORDER_NORMAL_FORM_LIMIT: usize = 2_000;
+// Equality-proof sorting is superlinear in the number of monomials. Keep the
+// nonlinear square shortcut much smaller than the arithmetic normalization
+// guard; larger valid goals reject in the ordered fragment instead of
+// allocating quadratic proof terms.
+const ORDER_SQUARE_PROOF_LIMIT: usize = 4;
 
 fn nat_two_mul_le_add_squares_direct_proof(
     p: &PolyExpr,
@@ -954,7 +959,7 @@ fn nat_square_ineq_proof(
     let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
     let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
     for e in [small_poly, &core_l, &core_r, large_poly] {
-        normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
+        normalize_limited(e, ORDER_SQUARE_PROOF_LIMIT)
             .map_err(|_| "square inequality normal form exceeds expansion limit".to_string())?;
     }
     let eq_small_core = crate::poly::poly_identity_proof(small_poly, &core_l, vars)
@@ -996,7 +1001,7 @@ fn nat_scaled_square_ineq_proof(
     let scaled_l = pmul(scale.clone(), core_l.clone());
     let scaled_r = pmul(scale.clone(), core_r.clone());
     for e in [small_poly, &scaled_l, &scaled_r, large_poly] {
-        normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
+        normalize_limited(e, ORDER_SQUARE_PROOF_LIMIT)
             .map_err(|_| "scaled square inequality normal form exceeds expansion limit".to_string())?;
     }
     let eq_small_scaled = crate::poly::poly_identity_proof(small_poly, &scaled_l, vars)
