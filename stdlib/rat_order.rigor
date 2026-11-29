@@ -244,3 +244,12 @@ theorem rat_lt_eqv_congr_left (given x y z : Rat) : Rat.valid x -> Rat.valid y -
   have heqr : Rat.eqv y x := rat_eqv_symm x y heq
   have hyx : Rat.le y x := rat_le_of_eqv y x heqr
   exact rat_le_lt_trans_valid y x z hvy hvx hvz hyx hlt
+
+theorem rat_abs_valid (given x : Rat) : Rat.valid x -> Rat.valid (Rat.abs x) := by
+  intro h
+  exact h
+
+theorem rat_sub_valid (given x y : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid (Rat.sub x y) := by
+  intro hx
+  intro hy
+  exact Rat.add_valid x (Rat.neg y) hx (Rat.neg_valid y hy)
