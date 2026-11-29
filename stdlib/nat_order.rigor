@@ -312,3 +312,22 @@ theorem z_add_le_add (given a b c d : Z) : Z.le a b -> Z.le c d -> Z.le (Z.add a
   have hr : (b.pos + a.neg) + (d.pos + c.neg) = (b.pos + d.pos) + (a.neg + c.neg) := nat_add4_pair_swap b.pos a.neg d.pos c.neg
   have hstep : Nat.le ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) := nat_le_eq_congr_left ((a.pos + b.neg) + (c.pos + d.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) hl hadd
   exact nat_le_eq_congr_right ((b.pos + a.neg) + (d.pos + c.neg)) ((b.pos + d.pos) + (a.neg + c.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) hr hstep
+
+theorem nat_le_trans_add_cancel_core (given pa na pb nb pc nc : Nat) : Nat.le (pa + nb) (pb + na) -> Nat.le (pb + nc) (pc + nb) -> Nat.le (pa + nc) (pc + na) := by
+  intro h1
+  intro h2
+  have hadd : Nat.le ((pa + nb) + (pb + nc)) ((pb + na) + (pc + nb)) := Nat.add_le_add (pa + nb) (pb + na) (pb + nc) (pc + nb) h1 h2
+  have hl : (pa + nb) + (pb + nc) = (pa + nc) + (pb + nb) := by
+    solve poly
+  have hr : (pb + na) + (pc + nb) = (pc + na) + (pb + nb) := by
+    solve poly
+  have hstep : Nat.le ((pa + nc) + (pb + nb)) ((pb + na) + (pc + nb)) := nat_le_eq_congr_left ((pa + nb) + (pb + nc)) ((pa + nc) + (pb + nb)) ((pb + na) + (pc + nb)) hl hadd
+  have hcancelinput : Nat.le ((pa + nc) + (pb + nb)) ((pc + na) + (pb + nb)) := nat_le_eq_congr_right ((pb + na) + (pc + nb)) ((pc + na) + (pb + nb)) ((pa + nc) + (pb + nb)) hr hstep
+  exact Nat.add_le_cancel_right (pa + nc) (pc + na) (pb + nb) hcancelinput
+
+theorem z_le_trans (given a b c : Z) : Z.le a b -> Z.le b c -> Z.le a c := by
+  intro h1
+  intro h2
+  have hn1 : Nat.le (a.pos + b.neg) (b.pos + a.neg) := h1
+  have hn2 : Nat.le (b.pos + c.neg) (c.pos + b.neg) := h2
+  exact nat_le_trans_add_cancel_core a.pos a.neg b.pos b.neg c.pos c.neg hn1 hn2
