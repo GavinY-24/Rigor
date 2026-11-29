@@ -826,6 +826,91 @@ fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
     proof
 }
 
+fn nat_square_ineq_proof(
+    small_poly: &PolyExpr,
+    large_poly: &PolyExpr,
+    p: &PolyExpr,
+    q: &PolyExpr,
+    vars: &[String],
+) -> Result<NExpr, String> {
+    // Core fact: 2pq <= p² + q². Nat.le_total splits the variables;
+    // the opposite branch is transported by semiring equality proofs.
+    let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
+    let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
+    let eq_small_core = crate::poly::poly_identity_proof(small_poly, &core_l, vars)
+        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
+    let eq_core_large = crate::poly::poly_identity_proof(&core_r, large_poly, vars)
+        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
+
+    let small_n = poly_to_nexpr(small_poly, vars);
+    let large_n = poly_to_nexpr(large_poly, vars);
+    let core_l_n = poly_to_nexpr(&core_l, vars);
+    let core_r_n = poly_to_nexpr(&core_r, vars);
+    let p_n = poly_to_nexpr(p, vars);
+    let q_n = poly_to_nexpr(q, vars);
+
+    let rev_l = pmul(pmul(PolyExpr::konst(2), q.clone()), p.clone());
+    let rev_r = padd(pmul(q.clone(), q.clone()), pmul(p.clone(), p.clone()));
+    let rev_l_n = poly_to_nexpr(&rev_l, vars);
+    let rev_r_n = poly_to_nexpr(&rev_r, vars);
+    let target = nat_le(core_l_n.clone(), core_r_n.clone());
+    let le_pq = nat_le(p_n.clone(), q_n.clone());
+    let le_qp = nat_le(q_n.clone(), p_n.clone());
+    let or_ty = apps(c("Or"), &[le_pq.clone(), le_qp.clone()]);
+    let motive = lam("_case", or_ty, target.clone());
+
+    let left = lam(
+        "hpq",
+        le_pq.clone(),
+        apps(c("Nat.square_le_add_squares_of_le"), &[p_n.clone(), q_n.clone(), v("hpq")]),
+    );
+    let right = lam(
+        "hqp",
+        le_qp.clone(),
+        {
+            let hrev = apps(
+                c("Nat.square_le_add_squares_of_le"),
+                &[q_n.clone(), p_n.clone(), v("hqp")],
+            );
+            let eq_l = crate::poly::poly_identity_proof(&core_l, &rev_l, vars)
+                .map_err(|e| format!("square commutation left: {e}"))?;
+            let eq_r = crate::poly::poly_identity_proof(&rev_r, &core_r, vars)
+                .map_err(|e| format!("square commutation right: {e}"))?;
+            let h_l = nat_le_of_eq(core_l_n.clone(), rev_l_n.clone(), eq_l);
+            let h_r = nat_le_of_eq(rev_r_n.clone(), core_r_n.clone(), eq_r);
+            let h1 = apps(
+                c("Nat.le_trans"),
+                &[core_l_n.clone(), rev_l_n.clone(), rev_r_n.clone(), h_l, hrev],
+            );
+            apps(
+                c("Nat.le_trans"),
+                &[core_l_n.clone(), rev_r_n.clone(), core_r_n.clone(), h1, h_r],
+            )
+        },
+    );
+    let hcore = apps(
+        cl("Or.rec", vec![Level::Zero]),
+        &[
+            le_pq,
+            le_qp,
+            motive,
+            left,
+            right,
+            apps(c("Nat.le_total"), &[p_n, q_n]),
+        ],
+    );
+    let h_small_core = nat_le_of_eq(small_n.clone(), core_l_n.clone(), eq_small_core);
+    let h_core_large = nat_le_of_eq(core_r_n.clone(), large_n.clone(), eq_core_large);
+    let h1 = apps(
+        c("Nat.le_trans"),
+        &[small_n.clone(), core_l_n, core_r_n.clone(), h_small_core, hcore],
+    );
+    Ok(apps(
+        c("Nat.le_trans"),
+        &[small_n, core_r_n, large_n, h1, h_core_large],
+    ))
+}
+
 /// Proof-producing rational `Rat.le`/`Rat.lt` procedure. Closed comparisons
 /// are decided directly. For open comparisons, cross-multiplication reduces
 /// the goal to a Nat polynomial inequality; this proves the important
@@ -838,6 +923,8 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
     if l.num.too_large || r.num.too_large {
         return Err("solve rat: raw product expansion is too large".into());
     }
+    let zero_lhs_input = matches!(&l.num.pos, PolyExpr::Const(n) if n.is_zero())
+        && matches!(&l.num.neg, PolyExpr::Const(n) if n.is_zero());
     let (a, b) = qpoly_order_cross(l, r)?;
     let mut small_poly = padd(a.pos.clone(), b.neg.clone());
     let large_poly = padd(b.pos.clone(), a.neg.clone());
@@ -851,6 +938,37 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
             poly_closed_value(&large_poly),
         ) {
             return nat_le_closed_proof(small, &large);
+        }
+    }
+
+    // nonlinear square fragment: 0 <= x*x. The coefficientwise test cannot
+    // see the square-of-difference inequality, but the Nat lemma proved above
+    // plus le_total covers it. Keep this ahead of the generic containment
+    // failure; if the square normalization does not match, fall through to
+    // the ordinary fragment unchanged.
+    if !strict {
+        let zero_lhs = zero_lhs_input;
+        let (rhead, rargs) = nspine(rhs);
+        if zero_lhs
+            && matches!(&rhead, NExpr::Const(name, _) if name == "Rat.mul")
+            && rargs.len() == 2
+            && rargs[0] == rargs[1]
+        {
+            let x = rargs[0].clone();
+            let xnum = NExpr::Proj("Rat".to_string(), 0, Box::new(x));
+            let pexpr = zpos(xnum.clone());
+            let qexpr = znegpart(xnum);
+            if let (Ok(pv), Ok(qv)) = (enc.nat(&pexpr), enc.nat(&qexpr)) {
+                if let Ok(proof) = nat_square_ineq_proof(
+                    &small_poly,
+                    &large_poly,
+                    &pv,
+                    &qv,
+                    &enc.vars,
+                ) {
+                    return Ok(wrap_rat_atoms(proof, &enc));
+                }
+            }
         }
     }
 

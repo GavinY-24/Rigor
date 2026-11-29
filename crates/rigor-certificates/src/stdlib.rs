@@ -1970,6 +1970,137 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
         ),
     );
     add_thm(k, "Nat.one_le_mul", ty, val)?;
+
+    // square_le_add_squares_of_le : if a <= b then 2ab <= a² + b².
+    // This is the nonlinear Nat arithmetic kernel underneath square
+    // nonnegativity. It is proved by induction on the input ordering proof;
+    // each arithmetic rearrangement is a small proof-producing semiring
+    // normalization, not an axiom.
+    {
+        use crate::poly::{poly_identity_proof, poly_to_nexpr, PolyExpr as P};
+        let vars = vec!["a".to_string(), "m".to_string()];
+        let pa = || P::var(0);
+        let pm = || P::var(1);
+        let k2 = || P::konst(2);
+        let k1 = || P::konst(1);
+        let padd = |x: P, y: P| P::add(x, y);
+        let pmul = |x: P, y: P| P::mul(x, y);
+        let nx = |x: &P| poly_to_nexpr(x, &vars);
+        let target_l = |pb: P| pmul(pmul(k2(), pa()), pb);
+        let target_r = |pb: P| padd(pmul(pa(), pa()), pmul(pb.clone(), pb));
+        let le_target = |pb: P| {
+            let l = target_l(pb.clone());
+            let r = target_r(pb);
+            le(nx(&l), nx(&r))
+        };
+
+        let base_l = target_l(pa());
+        let base_r = target_r(pa());
+        let base_eq = poly_identity_proof(&base_l, &base_r, &vars)?;
+        let base_case = nat_le_of_eq(nx(&base_l), nx(&base_r), base_eq);
+
+        let succ_m = padd(k1(), pm());
+        let step_case = lam(
+            "m",
+            nat(),
+            lam(
+                "_h",
+                le(v("a"), v("m")),
+                lam(
+                    "ih",
+                    le_target(pm()),
+                    {
+                        let two_am = pmul(pmul(k2(), pa()), pm());
+                        let sqsum = padd(pmul(pa(), pa()), pmul(pm(), pm()));
+                        let two_a = pmul(k2(), pa());
+                        let two_m_plus_one = padd(pmul(k2(), pm()), k1());
+                        let sum_l = padd(two_am.clone(), two_a.clone());
+                        let sum_r = padd(sqsum.clone(), two_m_plus_one.clone());
+                        let next_l = target_l(succ_m.clone());
+                        let next_r = target_r(succ_m.clone());
+
+                        let h2a_2m = apps(
+                            c("Nat.mul_le_mul_left"),
+                            &[lit_nat(2), v("a"), v("m"), v("_h")],
+                        );
+                        let h2m_inc = apps(
+                            c("Nat.le_add_right"),
+                            &[nx(&pmul(k2(), pm())), lit_nat(1)],
+                        );
+                        let h_step = apps(
+                            c("Nat.le_trans"),
+                            &[
+                                nx(&two_a),
+                                nx(&pmul(k2(), pm())),
+                                nx(&two_m_plus_one),
+                                h2a_2m,
+                                h2m_inc,
+                            ],
+                        );
+                        let h_sum = apps(
+                            c("Nat.add_le_add"),
+                            &[
+                                nx(&two_am),
+                                nx(&sqsum),
+                                nx(&two_a),
+                                nx(&two_m_plus_one),
+                                v("ih"),
+                                h_step,
+                            ],
+                        );
+                        let eq_l_next = poly_identity_proof(&next_l, &sum_l, &vars)
+                            .expect("square expansion left side must normalize");
+                        let eq_r_next = poly_identity_proof(&sum_r, &next_r, &vars)
+                            .expect("square expansion right side must normalize");
+                        let h_next_l = nat_le_of_eq(nx(&next_l), nx(&sum_l), eq_l_next);
+                        let h_next_r = nat_le_of_eq(nx(&sum_r), nx(&next_r), eq_r_next);
+                        let h_left = apps(
+                            c("Nat.le_trans"),
+                            &[nx(&next_l), nx(&sum_l), nx(&sum_r), h_next_l, h_sum],
+                        );
+                        apps(
+                            c("Nat.le_trans"),
+                            &[nx(&next_l), nx(&sum_r), nx(&next_r), h_left, h_next_r],
+                        )
+                    },
+                ),
+            ),
+        );
+        let motive = lam("m", nat(), lam("_h", le(v("a"), v("m")), le_target(pm())));
+        let val = lam(
+            "a",
+            nat(),
+            lam(
+                "b",
+                nat(),
+                lam(
+                    "h",
+                    le(v("a"), v("b")),
+                    apps(
+                        cl("Nat.le.rec", vec![u0()]),
+                        &[v("a"), motive, base_case, step_case, v("b"), v("h")],
+                    ),
+                ),
+            ),
+        );
+        let ty = pi(
+            "a",
+            nat(),
+            pi(
+                "b",
+                nat(),
+                pi(
+                    "h",
+                    le(v("a"), v("b")),
+                    le(
+                        mul_nat(mul_nat(lit_nat(2), v("a")), v("b")),
+                        add_nat(mul_nat(v("a"), v("a")), mul_nat(v("b"), v("b"))),
+                    ),
+                ),
+            ),
+        );
+        add_thm(k, "Nat.square_le_add_squares_of_le", ty, val)?;
+    }
     Ok(())
 }
 

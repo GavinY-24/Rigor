@@ -102,6 +102,8 @@ theorem zero_le_ex (given n : Nat) : Nat.le 0 n := by
   exact Nat.zero_le n
 theorem le_total_ex (given a b : Nat) : Or (Nat.le a b) (Nat.le b a) := by
   exact Nat.le_total a b
+theorem square_le_add_squares_ex (given a b : Nat) (assuming h : Nat.le a b) : Nat.le ((2 * a) * b) ((a * a) + (b * b)) := by
+  exact Nat.square_le_add_squares_of_le a b h
 "#;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
