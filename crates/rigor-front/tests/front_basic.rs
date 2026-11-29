@@ -278,6 +278,22 @@ theorem cross_too_large (given x : Z) : Rat.eqv (Rat.mk {factor} 1) Rat.one := b
         Err(err) => err,
     };
     assert!(err.contains("cross-product expansion is too large"), "unexpected error: {err}");
+
+    let mut factor = "x".to_string();
+    for _ in 1..25 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem abs_oversized (given x : Z) : Rat.eqv (Rat.abs (Rat.mk {factor} 1) + Rat.zero) (Rat.abs (Rat.mk {factor} 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized absolute-value expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
 }
 
 #[test]

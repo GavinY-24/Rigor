@@ -463,6 +463,9 @@ impl RatEncode {
         }
     }
     fn z_abs_encoded(&mut self, x: &ZPoly) -> ZPoly {
+        if x.too_large {
+            return ZPoly::oversized();
+        }
         // Mirror `Z.abs`: `ofNat ((pos - neg) + (neg - pos))`. Truncated
         // subtraction is outside the semiring polynomial language, so the
         // exact arithmetic expression is represented as one definitional atom.
