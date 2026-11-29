@@ -566,6 +566,51 @@ pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
     Ok(proof)
 }
 
+fn qpoly_order_cross(a: QPoly, b: QPoly) -> (ZPoly, ZPoly) {
+    let left = a.num.mul(ZPoly::of_nat(b.den));
+    let right = b.num.mul(ZPoly::of_nat(a.den));
+    (left, right)
+}
+fn nat_le_closed_proof(small: BigUint, large: &BigUint) -> Result<NExpr, String> {
+    if small.cmp(large) == std::cmp::Ordering::Greater {
+        return Err("closed Nat inequality is false".into());
+    }
+    let diff = large.sub(&small);
+    let steps = diff.to_u64().ok_or("closed inequality difference too large")?;
+    let base = NExpr::LitNat(small.clone());
+    let mut current = small;
+    let mut proof = app(c("Nat.le.refl"), base.clone());
+    for _ in 0..steps {
+        proof = apps(
+            c("Nat.le.succ"),
+            &[base.clone(), NExpr::LitNat(current.clone()), proof],
+        );
+        current = current.add(&BigUint::one());
+    }
+    Ok(proof)
+}
+
+/// Proof-producing decision procedure for closed rational `Rat.le`/`Rat.lt`
+/// goals. Symbolic ordered-field reasoning is separate; this procedure covers
+/// the important computational fragment without trusting an oracle.
+pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<NExpr, String> {
+    let mut enc = RatEncode::default();
+    let l = enc.rat(lhs)?;
+    let r = enc.rat(rhs)?;
+    if !enc.atoms.is_empty() {
+        return Err("closed rational order solver found non-closed terms".into());
+    }
+    let (a, b) = qpoly_order_cross(l, r);
+    let mut small = poly_closed_value(&padd(a.pos.clone(), b.neg.clone()))
+        .ok_or("non-closed rational order left side")?;
+    let large = poly_closed_value(&padd(b.pos.clone(), a.neg.clone()))
+        .ok_or("non-closed rational order right side")?;
+    if strict {
+        small = small.add(&BigUint::one());
+    }
+    nat_le_closed_proof(small, &large)
+}
+
 fn pi_positive_eps(body: NExpr) -> NExpr {
     pi(
         "eps",

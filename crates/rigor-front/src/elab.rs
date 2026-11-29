@@ -7,7 +7,7 @@
 use crate::ast::*;
 use rigor_certificates::linarith::{nat_farkas_proof, NatIneq};
 use rigor_certificates::poly::{poly_identity_proof, PolyExpr};
-use rigor_certificates::real::rat_eqv_proof;
+use rigor_certificates::real::{rat_eqv_proof, rat_order_closed_proof};
 use rigor_certificates::sat::{unsat_case_proof, Formula};
 use rigor_kernel::{lower, to_named, Context, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
@@ -1665,11 +1665,12 @@ impl Elab {
             }
             SolveKind::Rat => {
                 let (head, args) = spine(&goal.target);
-                match (&head, args.len()) {
-                    (NExpr::Const(n, _), 2) if n == "Rat.eqv" => {}
-                    _ => return Err("solve rat: goal is not a Rat.eqv".into()),
-                }
-                let proof = rat_eqv_proof(&args[0], &args[1])?;
+                let proof = match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Rat.eqv" => rat_eqv_proof(&args[0], &args[1])?,
+                    (NExpr::Const(n, _), 2) if n == "Rat.le" => rat_order_closed_proof(&args[0], &args[1], false)?,
+                    (NExpr::Const(n, _), 2) if n == "Rat.lt" => rat_order_closed_proof(&args[0], &args[1], true)?,
+                    _ => return Err("solve rat: goal is not Rat.eqv, Rat.le, or Rat.lt".into()),
+                };
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();

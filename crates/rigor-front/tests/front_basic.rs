@@ -37,6 +37,8 @@ fn solve_rational_ring() {
 module Demo
 theorem rat_add_comm (given x y : Rat) : Rat.eqv (x + y) (y + x) := by
   solve rat
+theorem rat_half_lt_one : Rat.lt ((Rat.ofNat 1) / (Rat.ofNat 2)) (Rat.ofNat 1) := by
+  solve rat
 "#,
     );
 }
