@@ -18,6 +18,9 @@ theorem rat_abs_nonneg_library_example (given x : Rat) : Rat.le Rat.zero (Rat.ab
 theorem rat_square_nonneg_library_example (given x : Rat) : Rat.le Rat.zero (x * x) := by
   exact Rat.square_nonneg x
 
+theorem rat_abs_neg_library_example (given x : Rat) : Rat.eqv (Rat.abs (Rat.neg x)) (Rat.abs x) := by
+  exact Rat.abs_neg x
+
 theorem real_addseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.addSeq x y n) := by
   exact Real.addSeq_valid x y x.valid y.valid n
 

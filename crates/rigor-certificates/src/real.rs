@@ -810,6 +810,35 @@ fn nat_le_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
     )
 }
 
+fn rat_eqv_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
+    let mut used = std::collections::HashSet::new();
+    collect_nexpr_var_names(&a, &mut used);
+    collect_nexpr_var_names(&b, &mut used);
+    collect_nexpr_var_names(&eq_proof, &mut used);
+    let m = fresh_nexpr_name("__req_m", &used);
+    let h = fresh_nexpr_name("__req_h", &used);
+    let motive = lam(
+        &m,
+        rat(),
+        lam(
+            &h,
+            eq1(rat(), a.clone(), v(&m)),
+            rat_eqv(a.clone(), v(&m)),
+        ),
+    );
+    apps(
+        cl("Eq.rec", vec![type1(), Level::Zero]),
+        &[
+            rat(),
+            a.clone(),
+            motive,
+            rat_self_eqv_proof(&a),
+            b,
+            eq_proof,
+        ],
+    )
+}
+
 fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
     for i in (0..enc.atoms.len()).rev() {
         let atom = enc.atoms[i].clone();
@@ -1319,6 +1348,41 @@ pub(crate) fn bootstrap_z(k: &mut Kernel) -> Result<(), String> {
         ),
     )?;
 
+    // Negation swaps the two truncated differences in the symmetric raw-pair
+    // absolute value, so abs_neg is just commutativity of their Nat sum.
+    let abs_neg_body = {
+        let p = zpos(v("x"));
+        let n = znegpart(v("x"));
+        let forward = apps(c("Nat.sub"), &[p.clone(), n.clone()]);
+        let backward = apps(c("Nat.sub"), &[n, p]);
+        let hcomm = apps(c("Nat.add_comm"), &[backward.clone(), forward.clone()]);
+        apps(
+            c("congrArg"),
+            &[
+                nat(),
+                z(),
+                c("Z.ofNat"),
+                nat_add(backward.clone(), forward.clone()),
+                nat_add(forward, backward),
+                hcomm,
+            ],
+        )
+    };
+    add_thm(
+        k,
+        "Z.abs_neg",
+        pi(
+            "x",
+            z(),
+            eq1(
+                z(),
+                app(c("Z.abs"), app(c("Z.neg"), v("x"))),
+                app(c("Z.abs"), v("x")),
+            ),
+        ),
+        lam("x", z(), abs_neg_body),
+    )?;
+
     Ok(())
 }
 
@@ -1691,6 +1755,28 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
                 ),
             ),
         ),
+    )?;
+
+    // Absolute value is invariant under rational negation. The numerator
+    // equality is lifted through the fixed denominator and then converted to
+    // rational setoid equality.
+    let rat_abs_neg_body = {
+        let zlhs = app(c("Z.abs"), app(c("Z.neg"), num(v("x"))));
+        let zrhs = app(c("Z.abs"), num(v("x")));
+        let hz = apps(c("Z.abs_neg"), &[num(v("x"))]);
+        let lift = lam("z", z(), rat_mk(v("z"), den(v("x"))));
+        let heq = apps(c("congrArg"), &[z(), rat(), lift, zlhs, zrhs, hz]);
+        rat_eqv_of_eq(rat_abs(rat_neg(v("x"))), rat_abs(v("x")), heq)
+    };
+    add_thm(
+        k,
+        "Rat.abs_neg",
+        pi(
+            "x",
+            rat(),
+            rat_eqv(rat_abs(rat_neg(v("x"))), rat_abs(v("x"))),
+        ),
+        lam("x", rat(), rat_abs_neg_body),
     )?;
 
     // A valid rational representative has a positive denominator. Keeping
