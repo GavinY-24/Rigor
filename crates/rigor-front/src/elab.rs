@@ -1281,14 +1281,17 @@ impl Elab {
         // Freshen binders against the local context and each other.
         let mut avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
         let mut renames: Vec<(String, String)> = Vec::new();
-        for (n, dom) in binders.iter_mut() {
+        let binder_names: Vec<String> = binders.iter().map(|(n, _)| n.clone()).collect();
+        for (i, (n, dom)) in binders.iter_mut().enumerate() {
             let mut dom2 = dom.clone();
             for (old, new) in &renames {
                 dom2 = subst(&dom2, old, &NExpr::var(new));
             }
             *dom = dom2;
-            if avoid.contains(n) {
-                let n2 = fresh(n, &avoid);
+            let mut collision_scope = avoid.clone();
+            collision_scope.extend(binder_names.iter().skip(i + 1).cloned());
+            if collision_scope.contains(n) {
+                let n2 = fresh(n, &collision_scope);
                 renames.push((n.clone(), n2.clone()));
                 *n = n2;
             }
