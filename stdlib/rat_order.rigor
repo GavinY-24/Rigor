@@ -253,3 +253,33 @@ theorem rat_sub_valid (given x y : Rat) : Rat.valid x -> Rat.valid y -> Rat.vali
   intro hx
   intro hy
   exact Rat.add_valid x (Rat.neg y) hx (Rat.neg_valid y hy)
+
+theorem z_eqv_of_le (given x y : Z) : Z.le x y -> Z.le y x -> Z.eqv x y := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro h1
+      intro h2
+      exact nat_le_antisymm (pos + neg'1) (pos'1 + neg) h1 h2
+
+theorem rat_eqv_of_le (given x y : Rat) : Rat.le x y -> Rat.le y x -> Rat.eqv x y := by
+  intro h1
+  intro h2
+  exact z_eqv_of_le (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)) h1 h2
+
+theorem rat_eqv_trans (given x y z : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid z -> Rat.eqv x y -> Rat.eqv y z -> Rat.eqv x z := by
+  intro hvx
+  intro hvy
+  intro hvz
+  intro h1
+  intro h2
+  have hxy : Rat.le x y := rat_le_of_eqv x y h1
+  have hyx0 : Rat.eqv y x := rat_eqv_symm x y h1
+  have hyx : Rat.le y x := rat_le_of_eqv y x hyx0
+  have hyz : Rat.le y z := rat_le_of_eqv y z h2
+  have hzy0 : Rat.eqv z y := rat_eqv_symm y z h2
+  have hzy : Rat.le z y := rat_le_of_eqv z y hzy0
+  have hxz : Rat.le x z := rat_le_trans_valid x y z hvx hvy hvz hxy hyz
+  have hzx : Rat.le z x := rat_le_trans_valid z y x hvz hvy hvx hzy hyx
+  exact rat_eqv_of_le x z hxz hzx

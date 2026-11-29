@@ -647,3 +647,12 @@ theorem z_eqv_trans (given x y z : Z) : Z.eqv x y -> Z.eqv y z -> Z.eqv x z := b
             _ = (pos'2 + neg'1) + neg := h2x
             _ = (pos'2 + neg) + neg'1 := hright
         exact Nat.add_cancel_right (pos + neg'2) (pos'2 + neg) neg'1 hcommon
+
+theorem nat_le_antisymm (given a b : Nat) : Nat.le a b -> Nat.le b a -> a = b := by
+  intro h1
+  intro h2
+  have hz : Nat.sub b a = 0 := nat_sub_eq_zero_of_le b a h2
+  have hadd : Nat.sub b a + a = b := nat_sub_add_of_le b a h1
+  have hcongr : Nat.sub b a + a = 0 + a := congrArg Nat Nat (fun (t : Nat) => t + a) (Nat.sub b a) 0 hz
+  have ha : a = Nat.sub b a + a := Eq.symm Nat (Nat.sub b a + a) (0 + a) hcongr
+  exact Eq.trans Nat a (Nat.sub b a + a) b ha hadd
