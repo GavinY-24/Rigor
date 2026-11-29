@@ -52,6 +52,14 @@ fn fv_into(e: &NExpr, out: &mut HashSet<String>) {
     }
 }
 
+fn inferred_level_hole() -> Level {
+    Level::Param(u32::MAX)
+}
+
+fn is_inferred_level_hole(l: &Level) -> bool {
+    matches!(l, Level::Param(u32::MAX))
+}
+
 fn fresh(base: &str, avoid: &HashSet<String>) -> String {
     if !avoid.contains(base) {
         return base.to_string();
@@ -533,7 +541,7 @@ impl Elab {
     pub fn default_levels(&mut self, name: &str) -> Vec<Level> {
         if let Some(nid) = self.kernel.names.lookup(name) {
             if let Some(decl) = self.kernel.env.get(nid) {
-                return vec![Level::Zero; decl.level_params.len()];
+                return vec![inferred_level_hole(); decl.level_params.len()];
             }
         }
         Vec::new()
@@ -558,24 +566,12 @@ impl Elab {
         if nparams != levels.len() || nparams == 0 {
             return e;
         }
-        // Zero is the "not yet inferred" sentinel from default_levels.
-        // Fill each still-zero parameter from the sort level of the next
-        // type-valued argument, in order. (Requiring *all* levels to be
-        // zero first — the old precondition — meant multi-parameter
-        // constants like Prod.{u,v} only ever got their first universe
-        // inferred, one application node at a time.)
-        // Any nonzero level means the producer explicitly instantiated this
-        // constant. In particular, an explicit trailing zero such as the
-        // elimination universe in `Eq.rec.{1,0}` is meaningful and must not
-        // be treated as an inference hole. Fully-defaulted constants still
-        // get the convenience inference below.
-        if levels.iter().any(|l| !matches!(l, Level::Zero)) {
-            return e;
-        }
+        // Only producer-defaulted levels are inference holes. Explicit zero
+        // universes are meaningful and must be preserved exactly.
         let mut new_levels = levels.clone();
         let mut param_i = 0usize;
         for arg in &args {
-            while param_i < nparams && !matches!(new_levels[param_i], Level::Zero) {
+            while param_i < nparams && !is_inferred_level_hole(&new_levels[param_i]) {
                 param_i += 1;
             }
             if param_i >= nparams {
@@ -586,6 +582,11 @@ impl Elab {
                     new_levels[param_i] = l;
                     param_i += 1;
                 }
+            }
+        }
+        for l in &mut new_levels {
+            if is_inferred_level_hole(l) {
+                *l = Level::Zero;
             }
         }
         if new_levels == levels {
@@ -651,9 +652,19 @@ impl Elab {
                         }
                     }
                 }
-                let f2 = self.elaborate(ctx, f, obs)?;
-                let a2 = self.elaborate(ctx, a, obs)?;
-                let e = NExpr::app(f2, a2);
+                let mut args: Vec<&STerm> = vec![a.as_ref()];
+                let mut head = f.as_ref();
+                while let STerm::App(f2, a2) = head {
+                    args.push(a2.as_ref());
+                    head = f2.as_ref();
+                }
+                args.reverse();
+                let head2 = self.elaborate(ctx, head, obs)?;
+                let args2 = args
+                    .iter()
+                    .map(|arg| self.elaborate(ctx, arg, obs))
+                    .collect::<EResult<Vec<_>>>()?;
+                let e = apps(head2, &args2);
                 Ok(self.fix_const_levels(ctx, e))
             }
             STerm::ULevels(inner, names) => match &**inner {
