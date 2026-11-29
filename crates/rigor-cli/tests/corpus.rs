@@ -98,6 +98,10 @@ theorem lazy_zero_mul_ex (given f : Nat -> Nat) : 0 * (f (f (f 0))) = 0 := by
   trivial
 theorem let_closed_literal_ex : (let n := (100001) in n) + 1 = 100002 := by
   trivial
+theorem zero_le_ex (given n : Nat) : Nat.le 0 n := by
+  exact Nat.zero_le n
+theorem le_total_ex (given a b : Nat) : Or (Nat.le a b) (Nat.le b a) := by
+  exact Nat.le_total a b
 "#;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);

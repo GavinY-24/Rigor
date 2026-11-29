@@ -1399,6 +1399,228 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
     );
     add_thm(k, "Nat.le_trans", ty, val)?;
 
+    // zero_le : ∀ n, le 0 n, by recursion on n.
+    let zero_le_proof = |n: NExpr| {
+        nat_rec_prop(
+            lam("_", nat(), le(lit_nat(0), v("_"))),
+            apps(c("Nat.le.refl"), &[lit_nat(0)]),
+            lam(
+                "n",
+                nat(),
+                lam(
+                    "ih",
+                    le(lit_nat(0), v("n")),
+                    apps(c("Nat.le.succ"), &[lit_nat(0), v("n"), v("ih")]),
+                ),
+            ),
+            n,
+        )
+    };
+    add_thm(
+        k,
+        "Nat.zero_le",
+        pi("n", nat(), le(lit_nat(0), v("n"))),
+        lam("n", nat(), zero_le_proof(v("n"))),
+    )?;
+
+    // succ_le_succ : ∀ a b, le a b -> le (succ a) (succ b).
+    // This is induction on the inequality proof; the constructor itself only
+    // extends the upper endpoint, so this covariant successor form is a real
+    // derived lemma rather than a wrapper.
+    let succ_mono_ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "h",
+                le(v("a"), v("b")),
+                le(succ(v("a")), succ(v("b"))),
+            ),
+        ),
+    );
+    let succ_mono_val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "h",
+                le(v("a"), v("b")),
+                apps(
+                    cl("Nat.le.rec", vec![u0()]),
+                    &[
+                        v("a"),
+                        lam(
+                            "m",
+                            nat(),
+                            lam(
+                                "_h",
+                                le(v("a"), v("m")),
+                                le(succ(v("a")), succ(v("m"))),
+                            ),
+                        ),
+                        apps(c("Nat.le.refl"), &[succ(v("a"))]),
+                        lam(
+                            "m",
+                            nat(),
+                            lam(
+                                "_h",
+                                le(v("a"), v("m")),
+                                lam(
+                                    "ih",
+                                    le(succ(v("a")), succ(v("m"))),
+                                    apps(
+                                        c("Nat.le.succ"),
+                                        &[succ(v("a")), succ(v("m")), v("ih")],
+                                    ),
+                                ),
+                            ),
+                        ),
+                        v("b"),
+                        v("h"),
+                    ],
+                ),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.succ_le_succ", succ_mono_ty, succ_mono_val)?;
+
+    // le_total : ∀ a b, Or (le a b) (le b a). Induct on a, then
+    // recursively split b; no inversion is needed because the successor case
+    // applies the constructor-form monotonicity of Nat.le in each branch.
+    let or = |a: NExpr, b: NExpr| apps(c("Or"), &[a, b]);
+    let or_inl = |a: NExpr, b: NExpr, h: NExpr| apps(c("Or.inl"), &[a, b, h]);
+    let or_inr = |a: NExpr, b: NExpr, h: NExpr| apps(c("Or.inr"), &[a, b, h]);
+    let total_outer_motive = |a: NExpr| {
+        pi(
+            "b",
+            nat(),
+            or(le(a.clone(), v("b")), le(v("b"), a.clone())),
+        )
+    };
+    let base = lam(
+        "b",
+        nat(),
+        or_inl(
+            le(lit_nat(0), v("b")),
+            le(v("b"), lit_nat(0)),
+            apps(c("Nat.zero_le"), &[v("b")]),
+        ),
+    );
+    let step = lam(
+        "a",
+        nat(),
+        lam(
+            "ih",
+            pi(
+                "b",
+                nat(),
+                or(le(v("a"), v("b")), le(v("b"), v("a"))),
+            ),
+            lam(
+                "b",
+                nat(),
+                nat_rec_prop(
+                    lam(
+                        "bb",
+                        nat(),
+                        or(
+                            le(succ(v("a")), v("bb")),
+                            le(v("bb"), succ(v("a"))),
+                        ),
+                    ),
+                    or_inr(
+                        le(succ(v("a")), lit_nat(0)),
+                        le(lit_nat(0), succ(v("a"))),
+                        apps(c("Nat.zero_le"), &[succ(v("a"))]),
+                    ),
+                    lam(
+                        "b2",
+                        nat(),
+                        lam(
+                            "_ihb",
+                            or(
+                                le(succ(v("a")), v("b2")),
+                                le(v("b2"), succ(v("a"))),
+                            ),
+                            {
+                                let small = le(v("a"), v("b2"));
+                                let large = le(v("b2"), v("a"));
+                                let target = or(
+                                    le(succ(v("a")), succ(v("b2"))),
+                                    le(succ(v("b2")), succ(v("a"))),
+                                );
+                                let motive = lam("_case", or(small.clone(), large.clone()), target.clone());
+                                let left = lam(
+                                    "h",
+                                    small.clone(),
+                                    or_inl(
+                                        le(succ(v("a")), succ(v("b2"))),
+                                        le(succ(v("b2")), succ(v("a"))),
+                                        apps(c("Nat.succ_le_succ"), &[v("a"), v("b2"), v("h")]),
+                                    ),
+                                );
+                                let right = lam(
+                                    "h",
+                                    large.clone(),
+                                    or_inr(
+                                        le(succ(v("a")), succ(v("b2"))),
+                                        le(succ(v("b2")), succ(v("a"))),
+                                        apps(c("Nat.succ_le_succ"), &[v("b2"), v("a"), v("h")]),
+                                    ),
+                                );
+                                apps(
+                                    cl("Or.rec", vec![u0()]),
+                                    &[
+                                        small.clone(),
+                                        large.clone(),
+                                        motive,
+                                        left,
+                                        right,
+                                        app(v("ih"), v("b2")),
+                                    ],
+                                )
+                            },
+                        ),
+                    ),
+                    v("b"),
+                ),
+            ),
+        ),
+    );
+    let total_ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            or(le(v("a"), v("b")), le(v("b"), v("a"))),
+        ),
+    );
+    // The recursion returns the ∀b proof at the chosen `a`; apply it to the
+    // outer `b` argument.
+    let total_val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            app(
+                nat_rec_prop(
+                    lam("aa", nat(), total_outer_motive(v("aa"))),
+                    base,
+                    step,
+                    v("a"),
+                ),
+                v("b"),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.le_total", total_ty, total_val)?;
+
     // add_le_add : ∀ a b c d, le a b -> le c d -> le (a+c) (b+d) (induction on h1, then use le_succ / identity)
     let ty = pi(
         "a",

@@ -9,6 +9,12 @@ theorem complex_i_im : Complex.im Complex.i = Real.one := by
 theorem rat_abs_nonneg_example (given x : Rat) : Rat.le Rat.zero (Rat.abs x) := by
   solve rat
 
+theorem rat_le_refl_example (given x : Rat) : Rat.le x x := by
+  exact Rat.le_refl x
+
+theorem rat_abs_nonneg_library_example (given x : Rat) : Rat.le Rat.zero (Rat.abs x) := by
+  exact Rat.abs_nonneg x
+
 theorem real_addseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.addSeq x y n) := by
   exact Real.addSeq_valid x y x.valid y.valid n
 
