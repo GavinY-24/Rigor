@@ -579,18 +579,27 @@ impl Kernel {
         }
     }
 
-    fn expr_is_closed(&self, e: ExprId) -> bool {
+    fn expr_is_closed_at(&self, e: ExprId, depth: u32) -> bool {
         match self.arena.get_clone(e) {
-            Expr::BVar(_) => false,
-            Expr::Pi(_, _, a, b) | Expr::Lam(_, _, a, b) | Expr::App(a, b) => {
-                self.expr_is_closed(a) && self.expr_is_closed(b)
+            Expr::BVar(i) => i < depth,
+            Expr::Pi(_, _, a, b) | Expr::Lam(_, _, a, b) => {
+                self.expr_is_closed_at(a, depth) && self.expr_is_closed_at(b, depth + 1)
+            }
+            Expr::App(a, b) => {
+                self.expr_is_closed_at(a, depth) && self.expr_is_closed_at(b, depth)
             }
             Expr::Let(_, t, v, b) => {
-                self.expr_is_closed(t) && self.expr_is_closed(v) && self.expr_is_closed(b)
+                self.expr_is_closed_at(t, depth)
+                    && self.expr_is_closed_at(v, depth)
+                    && self.expr_is_closed_at(b, depth + 1)
             }
-            Expr::Proj(_, _, a) => self.expr_is_closed(a),
+            Expr::Proj(_, _, a) => self.expr_is_closed_at(a, depth),
             _ => true,
         }
+    }
+
+    fn expr_is_closed(&self, e: ExprId) -> bool {
+        self.expr_is_closed_at(e, 0)
     }
 
     fn nat_literal_op(&mut self, ctx: &Context, name: NameId, args: &[ExprId]) -> Option<ExprId> {

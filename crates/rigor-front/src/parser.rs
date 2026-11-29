@@ -515,6 +515,7 @@ impl Parser {
         loop {
             self.skip_newlines_deep();
             match self.peek() {
+                Some(Tok::Ident(s)) if s == "in" => break,
                 Some(Tok::Ident(_)) | Some(Tok::Num(_)) | Some(Tok::Str(_)) | Some(Tok::LParen) | Some(Tok::Underscore) => {
                     let a = self.parse_postfix()?;
                     f = STerm::App(Box::new(f), Box::new(a));

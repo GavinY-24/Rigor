@@ -634,17 +634,26 @@ class Kernel:
                 return e
             e = nxt
 
-    def expr_is_closed(self, e):
+    def expr_is_closed_at(self, e, depth):
         tag = e[0]
         if tag == "bvar":
-            return False
-        if tag in ("pi", "lam", "app"):
-            return self.expr_is_closed(e[-2]) and self.expr_is_closed(e[-1])
+            return e[1] < depth
+        if tag in ("pi", "lam"):
+            return self.expr_is_closed_at(e[-2], depth) and self.expr_is_closed_at(e[-1], depth + 1)
+        if tag == "app":
+            return self.expr_is_closed_at(e[-2], depth) and self.expr_is_closed_at(e[-1], depth)
         if tag == "let":
-            return self.expr_is_closed(e[1]) and self.expr_is_closed(e[2]) and self.expr_is_closed(e[3])
+            return (
+                self.expr_is_closed_at(e[1], depth)
+                and self.expr_is_closed_at(e[2], depth)
+                and self.expr_is_closed_at(e[3], depth + 1)
+            )
         if tag == "proj":
-            return self.expr_is_closed(e[3])
+            return self.expr_is_closed_at(e[3], depth)
         return True
+
+    def expr_is_closed(self, e):
+        return self.expr_is_closed_at(e, 0)
 
     def nat_literal_op(self, ctx, name, args):
         def lit(a):

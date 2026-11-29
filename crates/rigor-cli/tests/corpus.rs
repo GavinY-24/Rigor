@@ -96,6 +96,8 @@ theorem nested_literal_ex : (100000 + 1) + 1 = 100002 := by
   trivial
 theorem lazy_zero_mul_ex (given f : Nat -> Nat) : 0 * (f (f (f 0))) = 0 := by
   trivial
+theorem let_closed_literal_ex : (let n := (100001) in n) + 1 = 100002 := by
+  trivial
 "#;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
