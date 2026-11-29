@@ -64,21 +64,32 @@ fn fresh(base: &str, avoid: &HashSet<String>) -> String {
     if !avoid.contains(base) {
         return base.to_string();
     }
-    let digit_len = base
-        .chars()
-        .rev()
-        .take_while(|c| c.is_ascii_digit())
-        .map(|c| c.len_utf8())
-        .sum::<usize>();
-    let stem = &base[..base.len() - digit_len];
-    let start = if digit_len == 0 {
-        0
-    } else {
-        base[base.len() - digit_len..].parse::<usize>().unwrap_or(0)
-    };
-    let mut i = start + 1;
+    if base.ends_with('\'') {
+        let digit_len = base
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .map(|c| c.len_utf8())
+            .sum::<usize>();
+        let stem = &base[..base.len() - digit_len];
+        let start = if digit_len == 0 {
+            0
+        } else {
+            base[base.len() - digit_len..].parse::<usize>().unwrap_or(0)
+        };
+        let mut i = start + 1;
+        loop {
+            let cand = format!("{stem}{i}");
+            if !avoid.contains(&cand) {
+                return cand;
+            }
+            i += 1;
+        }
+    }
+    let stem = base.split("_x").next().unwrap_or(base);
+    let mut i = 1usize;
     loop {
-        let cand = format!("{stem}{i}");
+        let cand = format!("{stem}_x{i}");
         if !avoid.contains(&cand) {
             return cand;
         }
