@@ -53,13 +53,29 @@ fn fv_into(e: &NExpr, out: &mut HashSet<String>) {
 }
 
 fn fresh(base: &str, avoid: &HashSet<String>) -> String {
-    let mut cand = base.to_string();
-    let mut i = 0;
-    while avoid.contains(&cand) {
-        i += 1;
-        cand = format!("{base}{i}");
+    if !avoid.contains(base) {
+        return base.to_string();
     }
-    cand
+    let digit_len = base
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .map(|c| c.len_utf8())
+        .sum::<usize>();
+    let stem = &base[..base.len() - digit_len];
+    let start = if digit_len == 0 {
+        0
+    } else {
+        base[base.len() - digit_len..].parse::<usize>().unwrap_or(0)
+    };
+    let mut i = start + 1;
+    loop {
+        let cand = format!("{stem}{i}");
+        if !avoid.contains(&cand) {
+            return cand;
+        }
+        i += 1;
+    }
 }
 
 /// Capture-avoiding substitution of `name` by `repl` in `e`.
