@@ -55,8 +55,9 @@ rigor explain Module.rigorb
 rigor bench
 ```
 
-Surface files name their dependencies with `import`. `rigor build` orders
-them and compiles them as one unit, because declaration names are global.
+Surface files name their dependencies with `import`. `rigor build` resolves
+missing `Rigor.*` imports from `stdlib/`, orders dependencies before
+importers, and compiles them as one unit because declaration names are global.
 
 ## What the kernel checks
 
@@ -85,9 +86,14 @@ that the sequence is Cauchy; `Real.eq` is eventual closeness of
 representatives. The library proves the Cauchy/validity obligations for the
 zero and one constant sequences and proves `Real.eq Real.zero Real.zero`.
 `Complex` is an ordered pair of reals, with checked `Complex.zero` and
-`Complex.i` constants. This is a foundation, not yet a real-closed field or
-analysis library: addition, multiplication, limits, and completeness still
-need their Cauchy-sequence correctness proofs.
+`Complex.i` constants.
+
+The source standard library now includes independently replayed ordered
+arithmetic: natural truncated subtraction and distance laws, integer
+absolute-value triangle/scaling laws, monotone scaling of integer order, and
+the rational triangle inequality (`stdlib/rat_order.rigor`). Addition,
+multiplication, limits, and completeness still need their Cauchy-sequence
+correctness proofs.
 
 Rational arithmetic now uses a raw pair-of-naturals integer representation
 (`Z`) chosen for automation rather than sign-case proof scripts. The
