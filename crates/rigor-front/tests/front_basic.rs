@@ -220,6 +220,66 @@ theorem zero_add (given n : Nat) : 0 + n = n := by
 }
 
 #[test]
+fn rational_solver_edge_regressions() {
+    verify_ok(
+        r#"
+module Demo
+def half : Rat := (Rat.ofNat 1) / (Rat.ofNat 2)
+theorem wide_order : Rat.lt Rat.zero (Rat.ofNat 100000) := by
+  solve rat
+theorem inv_unreduced : Rat.eqv (Rat.inv (Rat.mk (Z.ofNat 2) 4)) (Rat.ofNat 2) := by
+  solve rat
+theorem inv_unreduced_order : Rat.lt (Rat.inv (Rat.mk (Z.ofNat 2) 4)) (Rat.ofNat 3) := by
+  solve rat
+theorem succ_same (given n : Nat) : Rat.eqv (Rat.ofNat (Nat.succ n)) (Rat.ofNat (Nat.succ n)) := by
+  solve rat
+theorem named_closed : Rat.lt half (Rat.ofNat 1) := by
+  solve rat
+theorem named_eq : Rat.eqv (half + half) (Rat.ofNat 1) := by
+  solve rat
+theorem div_nonzero_setoid (given x : Rat) (assuming h : (Rat.eqv x Rat.zero) -> False) : Rat.eqv ((Rat.ofNat 1) / x) ((Rat.ofNat 1) / x) := by
+  case denominator_nonzero
+    exact h
+  case denominator_nonzero
+    exact h
+  case main
+    solve rat
+"#,
+    );
+}
+
+#[test]
+fn integer_product_chain_scaling() {
+    let mut factor = "x".to_string();
+    for _ in 1..24 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem pow_same (given x : Z) : Z.eqv {factor} {factor} := by
+  solve z
+"
+    );
+    verify_ok(&src);
+
+    let mut right = "x".to_string();
+    for _ in 1..24 {
+        right = format!("(x * {right})");
+    }
+    let src = format!(
+        "module Demo
+theorem pow_reassociated (given x : Z) : Z.eqv {factor} {right} := by
+  solve z
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized raw expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
+}
+
+#[test]
 fn sorry_is_rejected() {
     let res = compile(
         r#"

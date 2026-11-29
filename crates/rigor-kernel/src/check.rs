@@ -483,7 +483,7 @@ impl Kernel {
                     Expr::Const(name, levels) => {
                         // Nat literal acceleration (must agree with the recursor
                         // definitions of these constants; tested against them).
-                        if let Some(r) = self.nat_literal_op(name, &args) {
+                        if let Some(r) = self.nat_literal_op(ctx, name, &args) {
                             return Ok(r);
                         }
                         if let Some(decl) = self.env.get(name).cloned() {
@@ -579,12 +579,23 @@ impl Kernel {
         }
     }
 
-    fn nat_literal_op(&mut self, name: NameId, args: &[ExprId]) -> Option<ExprId> {
+    fn nat_literal_op(&mut self, ctx: &Context, name: NameId, args: &[ExprId]) -> Option<ExprId> {
         let n = self.names.display(name);
         let lit = |k: &mut Self, e: ExprId| -> Option<BigUint> {
             match k.arena.get_clone(e) {
                 Expr::LitNat(v) => Some(v),
-                _ => None,
+                _ => {
+                    // Arithmetic operands are usually nested closed arithmetic
+                    // (`x*y + z*w`). Reduce those strict subterms before giving
+                    // up; otherwise the outer operation unfolds to Nat.rec and
+                    // materializes unary chains even though every operand is a
+                    // small binary literal.
+                    let w = k.whnf(ctx, e).ok()?;
+                    match k.arena.get_clone(w) {
+                        Expr::LitNat(v) => Some(v),
+                        _ => None,
+                    }
+                }
             }
         };
         let result: BigUint = match n.as_str() {
@@ -884,25 +895,33 @@ impl Kernel {
     /// Recursor applications on literals are fully evaluated (whnf at the head
     /// of each subterm), so `Nat.add 2 Nat.zero` and the literal `2` agree.
     pub fn nat_value(&mut self, ctx: &Context, e: ExprId) -> KResult<Option<BigUint>> {
-        let w = self.whnf(ctx, e)?;
-        match self.arena.get_clone(w) {
-            Expr::LitNat(v) => Ok(Some(v)),
-            Expr::Const(n, _) if self.names.display(n) == "Nat.zero" => Ok(Some(BigUint::zero())),
-            Expr::App(_, _) => {
-                let (head, args) = spine(&self.arena, w);
-                if args.len() == 1 {
-                    if let Expr::Const(n, _) = self.arena.get_clone(head) {
-                        if self.names.display(n) == "Nat.succ" {
-                            return Ok(match self.nat_value(ctx, args[0])? {
-                                Some(v) => Some(v.add(&BigUint::one())),
-                                None => None,
-                            });
+        // Iterative by design: recursor reduction can legitimately materialize
+        // long zero/succ chains for moderate literals, and a recursive walk of
+        // such a chain overflows the native stack before conversion finishes.
+        let mut cur = e;
+        let mut offset = BigUint::zero();
+        loop {
+            let w = self.whnf(ctx, cur)?;
+            match self.arena.get_clone(w) {
+                Expr::LitNat(v) => return Ok(Some(v.add(&offset))),
+                Expr::Const(n, _) if self.names.display(n) == "Nat.zero" => {
+                    return Ok(Some(offset));
+                }
+                Expr::App(_, _) => {
+                    let (head, args) = spine(&self.arena, w);
+                    if args.len() == 1 {
+                        if let Expr::Const(n, _) = self.arena.get_clone(head) {
+                            if self.names.display(n) == "Nat.succ" {
+                                offset = offset.add(&BigUint::one());
+                                cur = args[0];
+                                continue;
+                            }
                         }
                     }
+                    return Ok(None);
                 }
-                Ok(None)
+                _ => return Ok(None),
             }
-            _ => Ok(None),
         }
     }
 

@@ -9,7 +9,7 @@ use rigor_certificates::linarith::{nat_farkas_proof, NatIneq};
 use rigor_certificates::poly::{poly_identity_proof, PolyExpr};
 use rigor_certificates::real::{rat_eqv_proof, rat_order_closed_proof, z_eqv_proof};
 use rigor_certificates::sat::{unsat_case_proof, Formula};
-use rigor_kernel::{lower, to_named, Context, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
+use rigor_kernel::{lower, to_named, Context, DeclKind, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
 use std::collections::{HashMap, HashSet};
 
@@ -825,9 +825,18 @@ impl Elab {
                             "Rat" => (NExpr::const_("Rat"), NExpr::const_("Rat.zero")),
                             _ => (nat_const("Nat"), NExpr::LitNat(BigUint::zero())),
                         };
-                        let lvl = self.sort_level_of(ctx, &eq_ty)?;
-                        let eq = apps(NExpr::Const("Eq".into(), vec![lvl]), &[eq_ty, b2.clone(), zero]);
-                        let obligation = NExpr::pi("_", eq, NExpr::const_("False"));
+                        let obligation = if ns == "Rat" {
+                            // Rational nonzero means nonzero under the rational
+                            // setoid. Raw constructor equality would wrongly
+                            // accept unreduced representations of zero such as
+                            // `Rat.one - Rat.one`.
+                            let eqv = apps(NExpr::const_("Rat.eqv"), &[b2.clone(), zero]);
+                            NExpr::pi("_", eqv, NExpr::const_("False"))
+                        } else {
+                            let lvl = self.sort_level_of(ctx, &eq_ty)?;
+                            let eq = apps(NExpr::Const("Eq".into(), vec![lvl]), &[eq_ty, b2.clone(), zero]);
+                            NExpr::pi("_", eq, NExpr::const_("False"))
+                        };
                         obs.push((ctx.to_vec(), obligation));
                     }
                 }
@@ -1642,6 +1651,71 @@ impl Elab {
 
     // ---- certificate solvers ----
 
+    fn nullary_arithmetic_definition(&self, name: &str) -> Option<NExpr> {
+        let id = self.kernel.names.lookup(name)?;
+        let decl = self.kernel.env.get(id)?;
+        if decl.kind != DeclKind::Definition || !decl.level_params.is_empty() {
+            return None;
+        }
+        let is_arithmetic = match self.kernel.arena.get_clone(decl.ty) {
+            Expr::Const(ty, _) => matches!(self.kernel.names.display(ty).as_str(), "Nat" | "Z" | "Rat"),
+            _ => false,
+        };
+        if !is_arithmetic {
+            return None;
+        }
+        let value = decl.value?;
+        if matches!(self.kernel.arena.get_clone(value), Expr::Lam(_, _, _, _)) {
+            return None;
+        }
+        Some(to_named(&self.kernel.arena, &self.kernel.names, value, &mut Vec::new()))
+    }
+
+    /// Delta-expand nullary user arithmetic constants before passing a goal to
+    /// the reflective solvers. The kernel would unfold these constants during
+    /// conversion, but the solver's syntax-directed encoder otherwise treats
+    /// their projections as opaque variables and loses closedness.
+    fn unfold_solver_constants(&self, e: &NExpr, cache: &mut HashMap<String, Option<NExpr>>) -> NExpr {
+        match e {
+            NExpr::Const(name, levels) if levels.is_empty() => {
+                if !cache.contains_key(name) {
+                    let unfolded = self.nullary_arithmetic_definition(name)
+                        .map(|body| self.unfold_solver_constants(&body, cache));
+                    cache.insert(name.clone(), unfolded);
+                }
+                cache.get(name).cloned().flatten().unwrap_or_else(|| e.clone())
+            }
+            NExpr::Pi(x, info, dom, cod) => NExpr::Pi(
+                x.clone(),
+                info.clone(),
+                Box::new(self.unfold_solver_constants(dom, cache)),
+                Box::new(self.unfold_solver_constants(cod, cache)),
+            ),
+            NExpr::Lam(x, info, dom, body) => NExpr::Lam(
+                x.clone(),
+                info.clone(),
+                Box::new(self.unfold_solver_constants(dom, cache)),
+                Box::new(self.unfold_solver_constants(body, cache)),
+            ),
+            NExpr::App(f, a) => NExpr::App(
+                Box::new(self.unfold_solver_constants(f, cache)),
+                Box::new(self.unfold_solver_constants(a, cache)),
+            ),
+            NExpr::Let(x, ty, val, body) => NExpr::Let(
+                x.clone(),
+                Box::new(self.unfold_solver_constants(ty, cache)),
+                Box::new(self.unfold_solver_constants(val, cache)),
+                Box::new(self.unfold_solver_constants(body, cache)),
+            ),
+            NExpr::Proj(s, i, inner) => NExpr::Proj(
+                s.clone(),
+                *i,
+                Box::new(self.unfold_solver_constants(inner, cache)),
+            ),
+            _ => e.clone(),
+        }
+    }
+
     fn tactic_solve(&mut self, state: &mut ProofState, kind: &SolveKind) -> EResult<()> {
         let goal = self.focused_goal(state)?;
         match kind {
@@ -1670,7 +1744,9 @@ impl Elab {
                 Ok(())
             }
             SolveKind::Rat => {
-                let (head, args) = spine(&goal.target);
+                let mut cache = HashMap::new();
+                let target = self.unfold_solver_constants(&goal.target, &mut cache);
+                let (head, args) = spine(&target);
                 let proof = match (&head, args.len()) {
                     (NExpr::Const(n, _), 2) if n == "Rat.eqv" => rat_eqv_proof(&args[0], &args[1])?,
                     (NExpr::Const(n, _), 2) if n == "Rat.le" => rat_order_closed_proof(&args[0], &args[1], false)?,
@@ -1688,7 +1764,10 @@ impl Elab {
                     (NExpr::Const(n, _), 2) if n == "Z.eqv" => {}
                     _ => return Err("solve z: goal is not a Z.eqv".into()),
                 }
-                let proof = z_eqv_proof(&args[0], &args[1])?;
+                let mut cache = HashMap::new();
+                let lhs = self.unfold_solver_constants(&args[0], &mut cache);
+                let rhs = self.unfold_solver_constants(&args[1], &mut cache);
+                let proof = z_eqv_proof(&lhs, &rhs)?;
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();

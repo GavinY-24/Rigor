@@ -8,7 +8,7 @@
 
 use crate::poly::PolyExpr;
 use rigor_kernel::*;
-use rigor_spec::{BigInt, BigRat, BigUint};
+use rigor_spec::{BigInt, BigUint};
 
 fn v(s: &str) -> NExpr {
     NExpr::var(s)
@@ -73,31 +73,69 @@ fn nat_poly_proof(vars: &[String], lhs: PolyExpr, rhs: PolyExpr) -> Result<NExpr
 struct ZPoly {
     pos: PolyExpr,
     neg: PolyExpr,
+    mass: u64,
+    too_large: bool,
+}
+const ZPOLY_MASS_LIMIT: u64 = 200_000;
+fn poly_mass(e: &PolyExpr) -> u64 {
+    match e {
+        PolyExpr::Var(_) | PolyExpr::Const(_) => 1,
+        PolyExpr::Add(a, b) | PolyExpr::Mul(a, b) => 1u64
+            .saturating_add(poly_mass(a))
+            .saturating_add(poly_mass(b)),
+        PolyExpr::Pow(a, _) => 1u64.saturating_add(poly_mass(a)),
+    }
 }
 impl ZPoly {
-    fn add(self, other: Self) -> Self {
+    fn new(pos: PolyExpr, neg: PolyExpr) -> Self {
+        let mass = poly_mass(&pos).saturating_add(poly_mass(&neg));
+        ZPoly { pos, neg, mass, too_large: mass > ZPOLY_MASS_LIMIT }
+    }
+    fn oversized() -> Self {
         ZPoly {
-            pos: padd(self.pos, other.pos),
-            neg: padd(self.neg, other.neg),
+            pos: pk(0),
+            neg: pk(0),
+            mass: ZPOLY_MASS_LIMIT + 1,
+            too_large: true,
         }
+    }
+    fn add(self, other: Self) -> Self {
+        if self.too_large || other.too_large {
+            return ZPoly::oversized();
+        }
+        ZPoly::new(padd(self.pos, other.pos), padd(self.neg, other.neg))
     }
     fn neg(self) -> Self {
-        ZPoly {
-            pos: self.neg,
-            neg: self.pos,
+        if self.too_large {
+            return ZPoly::oversized();
         }
+        ZPoly::new(self.neg, self.pos)
     }
     fn mul(self, other: Self) -> Self {
-        ZPoly {
-            pos: padd(
+        if self.too_large || other.too_large {
+            return ZPoly::oversized();
+        }
+        // Raw-pair multiplication uses every input component twice. Account
+        // for that doubling before constructing the tree so infeasible goals
+        // are rejected instead of exhausting memory.
+        let mass = self
+            .mass
+            .saturating_mul(2)
+            .saturating_add(other.mass.saturating_mul(2))
+            .saturating_add(6);
+        if mass > ZPOLY_MASS_LIMIT {
+            return ZPoly::oversized();
+        }
+        ZPoly::new(
+            padd(
                 pmul(self.pos.clone(), other.pos.clone()),
                 pmul(self.neg.clone(), other.neg.clone()),
             ),
-            neg: padd(pmul(self.pos, other.neg), pmul(self.neg, other.pos)),
-        }
+            padd(pmul(self.pos, other.neg), pmul(self.neg, other.pos)),
+        )
     }
     fn of_nat(n: PolyExpr) -> Self {
-        ZPoly { pos: n, neg: pk(0) }
+        ZPoly::new(n, pk(0))
     }
 }
 #[derive(Clone)]
@@ -151,38 +189,34 @@ fn poly_closed_value(e: &PolyExpr) -> Option<BigUint> {
         PolyExpr::Var(_) => None,
     }
 }
-fn qpoly_closed_value(q: &QPoly) -> Option<BigRat> {
+fn qpoly_closed_inv(q: &QPoly) -> Option<QPoly> {
+    // Mirror the kernel's raw representative for `Rat.inv` exactly. In
+    // particular, do not cancel common factors: `inv (2/4)` reduces to
+    // `4/2`, not the normalized `2/1`. The semiring proof can reason about
+    // either value, but conversion only accepts the kernel representative.
     let pos = poly_closed_value(&q.num.pos)?;
     let neg = poly_closed_value(&q.num.neg)?;
     let den = poly_closed_value(&q.den)?;
     if den.is_zero() {
         return None;
     }
-    let num = BigInt::from_biguint(pos).sub(&BigInt::from_biguint(neg));
-    BigRat::new(num, BigInt::from_biguint(den))
-}
-fn qpoly_from_closed(v: &BigRat) -> QPoly {
-    let (pos, neg) = if v.num.negative {
-        (BigUint::zero(), v.num.mag.clone())
+    let (num_pos, num_neg, out_den) = if pos.cmp(&neg) != std::cmp::Ordering::Less {
+        let diff = pos.sub(&neg);
+        if diff.is_zero() {
+            return None;
+        }
+        (den.clone(), BigUint::zero(), diff)
     } else {
-        (v.num.mag.clone(), BigUint::zero())
+        (BigUint::zero(), den.clone(), neg.sub(&pos))
     };
-    QPoly {
-        num: ZPoly { pos: PolyExpr::Const(pos), neg: PolyExpr::Const(neg) },
-        den: PolyExpr::Const(v.den.clone()),
-    }
-}
-fn qpoly_closed_inv(q: &QPoly) -> Option<QPoly> {
-    let v = qpoly_closed_value(q)?;
-    let inv = BigRat::one().div(&v)?;
-    Some(qpoly_from_closed(&inv))
+    Some(QPoly {
+        num: ZPoly::new(PolyExpr::Const(num_pos), PolyExpr::Const(num_neg)),
+        den: PolyExpr::Const(out_den),
+    })
 }
 
 fn zpoly_var(pos: usize, neg: usize) -> ZPoly {
-    ZPoly {
-        pos: pv(pos),
-        neg: pv(neg),
-    }
+    ZPoly::new(pv(pos), pv(neg))
 }
 fn qpoly_var(pos: usize, neg: usize, den: usize) -> QPoly {
     QPoly {
@@ -394,7 +428,7 @@ impl RatEncode {
                 let (head, args) = nspine(e);
                 if let NExpr::Const(name, _) = &head {
                     match (name.as_str(), args.len()) {
-                        ("Nat.succ", 1) => return Ok(padd(self.nat(&args[0])?, pk(1))),
+                        ("Nat.succ", 1) => return Ok(padd(pk(1), self.nat(&args[0])?)),
                         ("Nat.add", 2) => {
                             let a = self.nat(&args[0])?;
                             let b = self.nat(&args[1])?;
@@ -415,16 +449,10 @@ impl RatEncode {
     fn z(&mut self, e: &NExpr) -> Result<ZPoly, String> {
         if let NExpr::Const(name, _) = e {
             if name == "Z.zero" {
-                return Ok(ZPoly {
-                    pos: pk(0),
-                    neg: pk(0),
-                });
+                return Ok(ZPoly::new(pk(0), pk(0)));
             }
             if name == "Z.one" {
-                return Ok(ZPoly {
-                    pos: pk(1),
-                    neg: pk(0),
-                });
+                return Ok(ZPoly::new(pk(1), pk(0)));
             }
         }
         let (head, args) = nspine(e);
@@ -432,10 +460,7 @@ impl RatEncode {
             match (name.as_str(), args.len()) {
                 ("Z.ofNat", 1) => return Ok(ZPoly::of_nat(self.nat(&args[0])?)),
                 ("Z.mk", 2) => {
-                    return Ok(ZPoly {
-                        pos: self.nat(&args[0])?,
-                        neg: self.nat(&args[1])?,
-                    })
+                    return Ok(ZPoly::new(self.nat(&args[0])?, self.nat(&args[1])?))
                 }
                 ("Z.add", 2) => {
                     let a = self.z(&args[0])?;
@@ -458,28 +483,19 @@ impl RatEncode {
         }
         let pos = NExpr::Proj("Z".to_string(), 0, Box::new(e.clone()));
         let neg = NExpr::Proj("Z".to_string(), 1, Box::new(e.clone()));
-        Ok(ZPoly {
-            pos: self.atom(&pos),
-            neg: self.atom(&neg),
-        })
+        Ok(ZPoly::new(self.atom(&pos), self.atom(&neg)))
     }
     fn rat(&mut self, e: &NExpr) -> Result<QPoly, String> {
         if let NExpr::Const(name, _) = e {
             if name == "Rat.zero" {
                 return Ok(QPoly {
-                    num: ZPoly {
-                        pos: pk(0),
-                        neg: pk(0),
-                    },
+                    num: ZPoly::new(pk(0), pk(0)),
                     den: pk(1),
                 });
             }
             if name == "Rat.one" {
                 return Ok(QPoly {
-                    num: ZPoly {
-                        pos: pk(1),
-                        neg: pk(0),
-                    },
+                    num: ZPoly::new(pk(1), pk(0)),
                     den: pk(1),
                 });
             }
@@ -541,11 +557,27 @@ impl RatEncode {
     }
 }
 
+fn z_self_eqv_proof(x: &NExpr) -> NExpr {
+    let cross = nat_add(zpos(x.clone()), znegpart(x.clone()));
+    refl1(nat(), cross)
+}
+
+fn rat_self_eqv_proof(x: &NExpr) -> NExpr {
+    let cross_z = zmul(num(x.clone()), z_of_nat(den(x.clone())));
+    z_self_eqv_proof(&cross_z)
+}
+
 /// Proof-producing integer semiring solver for goals stated with `Z.eqv`.
 pub fn z_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
+    if lhs == rhs {
+        return Ok(z_self_eqv_proof(lhs));
+    }
     let mut enc = RatEncode::default();
     let l = enc.z(lhs)?;
     let r = enc.z(rhs)?;
+    if l.too_large || r.too_large {
+        return Err("solve z: raw product expansion is too large".into());
+    }
     let (lp, rp) = zpoly_eqv_sides(l, r);
     let mut proof = crate::poly::poly_identity_proof(&lp, &rp, &enc.vars)?;
     for i in (0..enc.atoms.len()).rev() {
@@ -568,9 +600,15 @@ pub fn z_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
 /// bound by definitional `let`s, so the returned proof is a closed kernel term
 /// in the original context (no oracle or axiom).
 pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
+    if lhs == rhs {
+        return Ok(rat_self_eqv_proof(lhs));
+    }
     let mut enc = RatEncode::default();
     let l = enc.rat(lhs)?;
     let r = enc.rat(rhs)?;
+    if l.num.too_large || r.num.too_large {
+        return Err("solve rat: raw product expansion is too large".into());
+    }
     let (lp, rp) = qpoly_eqv_sides(l, r);
     let mut proof = crate::poly::poly_identity_proof(&lp, &rp, &enc.vars)?;
     for i in (0..enc.atoms.len()).rev() {
@@ -598,18 +636,13 @@ fn nat_le_closed_proof(small: BigUint, large: &BigUint) -> Result<NExpr, String>
         return Err("closed Nat inequality is false".into());
     }
     let diff = large.sub(&small);
-    let steps = diff.to_u64().ok_or("closed inequality difference too large")?;
-    let base = NExpr::LitNat(small.clone());
-    let mut current = small;
-    let mut proof = app(c("Nat.le.refl"), base.clone());
-    for _ in 0..steps {
-        proof = apps(
-            c("Nat.le.succ"),
-            &[base.clone(), NExpr::LitNat(current.clone()), proof],
-        );
-        current = current.add(&BigUint::one());
-    }
-    Ok(proof)
+    // `small + diff` computes to `large` for closed literals. Using the
+    // library theorem keeps the proof constant-sized; nesting one
+    // `Nat.le.succ` constructor per unit of the gap overflows for wide gaps.
+    Ok(apps(
+        c("Nat.le_add_right"),
+        &[NExpr::LitNat(small), NExpr::LitNat(diff)],
+    ))
 }
 
 /// Proof-producing decision procedure for closed rational `Rat.le`/`Rat.lt`
@@ -619,6 +652,9 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
     let mut enc = RatEncode::default();
     let l = enc.rat(lhs)?;
     let r = enc.rat(rhs)?;
+    if l.num.too_large || r.num.too_large {
+        return Err("solve rat: raw product expansion is too large".into());
+    }
     if !enc.atoms.is_empty() {
         return Err("closed rational order solver found non-closed terms".into());
     }
