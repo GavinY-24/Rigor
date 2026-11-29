@@ -1060,6 +1060,78 @@ fn rat_square_nonneg_direct_proof(x: &NExpr) -> Result<NExpr, String> {
     Ok(wrap_rat_atoms(proof, &enc))
 }
 
+fn rat_mk_congr(
+    left_num: NExpr,
+    right_num: NExpr,
+    left_den: NExpr,
+    right_den: NExpr,
+    num_proof: NExpr,
+    den_proof: NExpr,
+) -> NExpr {
+    let mid = rat_mk(right_num.clone(), left_den.clone());
+    let left = rat_mk(left_num.clone(), left_den.clone());
+    let right = rat_mk(right_num.clone(), right_den.clone());
+    let hnum = congr1(
+        z(),
+        rat(),
+        lam("n", z(), rat_mk(v("n"), left_den.clone())),
+        left_num,
+        right_num.clone(),
+        num_proof,
+    );
+    let hden = congr1(
+        nat(),
+        rat(),
+        lam("d", nat(), rat_mk(right_num.clone(), v("d"))),
+        left_den,
+        right_den,
+        den_proof,
+    );
+    eq_trans1(rat(), left, mid, right, hnum, hden)
+}
+
+fn zpoly_to_nexpr_shape(zp: &ZPoly, vars: &[String]) -> NExpr {
+    zmk(
+        poly_to_nexpr(&zp.pos, vars),
+        poly_to_nexpr(&zp.neg, vars),
+    )
+}
+
+fn rat_neg_sub_raw_eq_proof() -> Result<NExpr, String> {
+    let lhs = rat_sub(rat_neg(v("a")), rat_neg(v("b")));
+    let rhs = rat_sub(v("b"), v("a"));
+    let mut enc = RatEncode::default();
+    let lq = enc.rat(&lhs)?;
+    let rq = enc.rat(&rhs)?;
+    let lnz = lq.num;
+    let rnz = rq.num;
+    let lden = lq.den;
+    let rden = rq.den;
+    if lnz.too_large || rnz.too_large {
+        return Err("negated subtraction expansion is too large".into());
+    }
+    let pos_proof = crate::poly::poly_identity_proof(&lnz.pos, &rnz.pos, &enc.vars)?;
+    let neg_proof = crate::poly::poly_identity_proof(&lnz.neg, &rnz.neg, &enc.vars)?;
+    let num_proof = zmk_congr(
+        poly_to_nexpr(&lnz.pos, &enc.vars),
+        poly_to_nexpr(&rnz.pos, &enc.vars),
+        poly_to_nexpr(&lnz.neg, &enc.vars),
+        poly_to_nexpr(&rnz.neg, &enc.vars),
+        pos_proof,
+        neg_proof,
+    );
+    let den_proof = crate::poly::poly_identity_proof(&lden, &rden, &enc.vars)?;
+    let proof = rat_mk_congr(
+        zpoly_to_nexpr_shape(&lnz, &enc.vars),
+        zpoly_to_nexpr_shape(&rnz, &enc.vars),
+        poly_to_nexpr(&lden, &enc.vars),
+        poly_to_nexpr(&rden, &enc.vars),
+        num_proof,
+        den_proof,
+    );
+    Ok(wrap_rat_atoms(proof, &enc))
+}
+
 /// Proof-producing rational `Rat.le`/`Rat.lt` procedure. Closed comparisons
 /// are decided directly. For open comparisons, cross-multiplication reduces
 /// the goal to a Nat polynomial inequality; this proves the important
@@ -1460,6 +1532,155 @@ pub(crate) fn bootstrap_z(k: &mut Kernel) -> Result<(), String> {
             lam("y", z(), zle(zadd(v("x"), c("Z.one")), v("y"))),
         ),
     )?;
+
+    add_thm(
+        k,
+        "Z.le_congr_left",
+        pi(
+            "a",
+            z(),
+            pi(
+                "b",
+                z(),
+                pi(
+                    "c",
+                    z(),
+                    pi(
+                        "heq",
+                        zeqv(v("a"), v("b")),
+                        pi(
+                            "hle",
+                            zle(v("a"), v("c")),
+                            zle(v("b"), v("c")),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        lam(
+            "a",
+            z(),
+            lam(
+                "b",
+                z(),
+                lam(
+                    "c",
+                    z(),
+                    lam(
+                        "heq",
+                        zeqv(v("a"), v("b")),
+                        lam(
+                            "hle",
+                            zle(v("a"), v("c")),
+                            apps(
+                                c("Nat.zle_congr_core"),
+                                &[
+                                    zpos(v("a")),
+                                    zpos(v("b")),
+                                    zpos(v("c")),
+                                    znegpart(v("a")),
+                                    znegpart(v("b")),
+                                    znegpart(v("c")),
+                                    v("heq"),
+                                    v("hle"),
+                                ],
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+
+    add_thm(
+        k,
+        "Z.add_one_eqv_congr_left",
+        pi(
+            "a",
+            z(),
+            pi(
+                "b",
+                z(),
+                pi(
+                    "heq",
+                    zeqv(v("a"), v("b")),
+                    zeqv(zadd(v("a"), c("Z.one")), zadd(v("b"), c("Z.one"))),
+                ),
+            ),
+        ),
+        lam(
+            "a",
+            z(),
+            lam(
+                "b",
+                z(),
+                lam(
+                    "heq",
+                    zeqv(v("a"), v("b")),
+                    apps(
+                        c("Nat.zsucc_eqv_core"),
+                        &[zpos(v("a")), zpos(v("b")), znegpart(v("a")), znegpart(v("b")), v("heq")],
+                    ),
+                ),
+            ),
+        ),
+    )?;
+
+    add_thm(
+        k,
+        "Z.lt_congr_left",
+        pi(
+            "a",
+            z(),
+            pi(
+                "b",
+                z(),
+                pi(
+                    "c",
+                    z(),
+                    pi(
+                        "heq",
+                        zeqv(v("a"), v("b")),
+                        pi(
+                            "hlt",
+                            zlt(v("a"), v("c")),
+                            zlt(v("b"), v("c")),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        lam(
+            "a",
+            z(),
+            lam(
+                "b",
+                z(),
+                lam(
+                    "c",
+                    z(),
+                    lam(
+                        "heq",
+                        zeqv(v("a"), v("b")),
+                        lam(
+                            "hlt",
+                            zlt(v("a"), v("c")),
+                            apps(
+                                c("Z.le_congr_left"),
+                                &[
+                                    zadd(v("a"), c("Z.one")),
+                                    zadd(v("b"), c("Z.one")),
+                                    v("c"),
+                                    apps(c("Z.add_one_eqv_congr_left"), &[v("a"), v("b"), v("heq")]),
+                                    v("hlt"),
+                                ],
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )?;
     add_def(
         k,
         "Z.abs",
@@ -1815,6 +2036,28 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             lam("y", rat(), rat_add(v("x"), rat_neg(v("y")))),
         ),
     )?;
+    {
+        let body = rat_neg_sub_raw_eq_proof()?;
+        add_thm(
+            k,
+            "Rat.neg_sub_eq",
+            pi(
+                "a",
+                rat(),
+                pi(
+                    "b",
+                    rat(),
+                    eq1(
+                        rat(),
+                        rat_sub(rat_neg(v("a")), rat_neg(v("b"))),
+                        rat_sub(v("b"), v("a")),
+                    ),
+                ),
+            ),
+            lam("a", rat(), lam("b", rat(), body)),
+        )?;
+    }
+    // Reciprocal and division on valid nonzero representatives. The sign is
     // Reciprocal and division on valid nonzero representatives. The sign is
     // always carried by the numerator, keeping denominators positive naturals.
     add_def(
@@ -2003,6 +2246,71 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
                 zlt(
                     zmul(num(v("x")), z_of_nat(den(v("y")))),
                     zmul(num(v("y")), z_of_nat(den(v("x")))),
+                ),
+            ),
+        ),
+    )?;
+
+    add_thm(
+        k,
+        "Rat.lt_eq_congr_left",
+        pi(
+            "a",
+            rat(),
+            pi(
+                "b",
+                rat(),
+                pi(
+                    "c",
+                    rat(),
+                    pi(
+                        "heq",
+                        eq1(rat(), v("a"), v("b")),
+                        pi(
+                            "hlt",
+                            rat_lt(v("a"), v("c")),
+                            rat_lt(v("b"), v("c")),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        lam(
+            "a",
+            rat(),
+            lam(
+                "b",
+                rat(),
+                lam(
+                    "c",
+                    rat(),
+                    lam(
+                        "heq",
+                        eq1(rat(), v("a"), v("b")),
+                        lam(
+                            "hlt",
+                            rat_lt(v("a"), v("c")),
+                            apps(
+                                cl("Eq.rec", vec![type1(), Level::Zero]),
+                                &[
+                                    rat(),
+                                    v("a"),
+                                    lam(
+                                        "m",
+                                        rat(),
+                                        lam(
+                                            "_h",
+                                            eq1(rat(), v("a"), v("m")),
+                                            rat_lt(v("m"), v("c")),
+                                        ),
+                                    ),
+                                    v("hlt"),
+                                    v("b"),
+                                    v("heq"),
+                                ],
+                            ),
+                        ),
+                    ),
                 ),
             ),
         ),
@@ -2333,6 +2641,168 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
                         &[app(real_seq(v("x")), v("n")), app(v("hvx"), v("n"))],
                     ),
                 ),
+            ),
+        ),
+    )?;
+
+    // Negation preserves Cauchy-ness. The raw negated difference is exactly
+    // the reversed original difference by `Rat.neg_sub_eq`; swapping the two
+    // indices in the original Cauchy witness therefore avoids any ordered
+    // setoid congruence here.
+    let neg_cauchy_body = {
+        let seqx = real_seq(v("x"));
+        let negseq = app(c("Real.negSeq"), v("x"));
+        let witness_pred = lam(
+            "n0",
+            nat(),
+            pi(
+                "m",
+                nat(),
+                pi(
+                    "n",
+                    nat(),
+                    pi(
+                        "hm",
+                        nat_le(v("n0"), v("m")),
+                        pi(
+                            "hn",
+                            nat_le(v("n0"), v("n")),
+                            rat_lt(
+                                rat_abs(rat_sub(app(seqx.clone(), v("m")), app(seqx.clone(), v("n")))),
+                                v("eps"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        );
+        let neg_witness_pred = lam(
+            "n0",
+            nat(),
+            pi(
+                "m",
+                nat(),
+                pi(
+                    "n",
+                    nat(),
+                    pi(
+                        "hm",
+                        nat_le(v("n0"), v("m")),
+                        pi(
+                            "hn",
+                            nat_le(v("n0"), v("n")),
+                            rat_lt(
+                                rat_abs(rat_sub(app(negseq.clone(), v("m")), app(negseq.clone(), v("n")))),
+                                v("eps"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        );
+        let target_exists = exists_nat(neg_witness_pred.clone());
+        let minor = lam(
+            "n0",
+            nat(),
+            lam(
+                "hw",
+                app(witness_pred.clone(), v("n0")),
+                {
+                    let close_proof = lam(
+                        "m",
+                        nat(),
+                        lam(
+                            "n",
+                            nat(),
+                            lam(
+                                "hm",
+                                nat_le(v("n0"), v("m")),
+                                lam(
+                                    "hn",
+                                    nat_le(v("n0"), v("n")),
+                                    {
+                                        let xm = app(seqx.clone(), v("m"));
+                                        let xn = app(seqx.clone(), v("n"));
+                                        let nm = app(negseq.clone(), v("m"));
+                                        let nn = app(negseq.clone(), v("n"));
+                                        let horig = apps(
+                                            v("hw"),
+                                            &[v("n"), v("m"), v("hn"), v("hm")],
+                                        );
+                                        let diff_neg = rat_sub(nm, nn);
+                                        let diff_orig = rat_sub(xn.clone(), xm.clone());
+                                        let heqdiff = apps(c("Rat.neg_sub_eq"), &[xm, xn]);
+                                        let heqabs = congr1(
+                                            rat(),
+                                            rat(),
+                                            c("Rat.abs"),
+                                            diff_neg.clone(),
+                                            diff_orig.clone(),
+                                            heqdiff,
+                                        );
+                                        let heqabs_rev = apps(
+                                            cl("Eq.symm", vec![type1()]),
+                                            &[rat(), rat_abs(diff_neg.clone()), rat_abs(diff_orig.clone()), heqabs],
+                                        );
+                                        apps(
+                                            c("Rat.lt_eq_congr_left"),
+                                            &[
+                                                rat_abs(diff_orig),
+                                                rat_abs(diff_neg),
+                                                v("eps"),
+                                                heqabs_rev,
+                                                horig,
+                                            ],
+                                        )
+                                    },
+                                ),
+                            ),
+                        ),
+                    );
+                    apps(
+                        cl("Exists.intro", vec![type1()]),
+                        &[nat(), neg_witness_pred.clone(), v("n0"), close_proof],
+                    )
+                },
+            ),
+        );
+        let elim_motive = lam(
+            "_witness",
+            exists_nat(witness_pred.clone()),
+            target_exists.clone(),
+        );
+        lam_positive_eps({
+            let horig_exists = apps(
+                real_cauchy(v("x")),
+                &[v("eps"), v("hvalid"), v("hpos")],
+            );
+            apps(
+                cl("Exists.rec", vec![type1(), Level::Zero]),
+                &[nat(), witness_pred, elim_motive, minor, horig_exists],
+            )
+        })
+    };
+    add_thm(
+        k,
+        "Real.negSeq_cauchy",
+        pi("x", c("Real"), app(c("Real.isCauchy"), app(c("Real.negSeq"), v("x")))),
+        lam("x", c("Real"), neg_cauchy_body),
+    )?;
+
+    add_def(
+        k,
+        "Real.neg",
+        pi("x", c("Real"), c("Real")),
+        lam(
+            "x",
+            c("Real"),
+            apps(
+                c("Real.mk"),
+                &[
+                    app(c("Real.negSeq"), v("x")),
+                    apps(c("Real.negSeq_valid"), &[v("x"), real_valid(v("x"))]),
+                    apps(c("Real.negSeq_cauchy"), &[v("x")]),
+                ],
             ),
         ),
     )?;

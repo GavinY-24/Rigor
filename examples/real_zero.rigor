@@ -29,3 +29,6 @@ theorem real_mulseq_valid_example (given x : Real) (given y : Real) (given n : N
 
 theorem real_negseq_valid_example (given x : Real) (given n : Nat) : Rat.valid (Real.negSeq x n) := by
   exact Real.negSeq_valid x x.valid n
+
+theorem real_negseq_cauchy_example (given x : Real) : Real.isCauchy (Real.negSeq x) := by
+  exact Real.negSeq_cauchy x

@@ -2335,6 +2335,207 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
     );
     add_thm(k, "Nat.add_le_cancel_right", ty, val)?;
 
+    // nat_zle_congr_core : arithmetic heart of integer order congruence.
+    // If pa+nb = pb+na and pa+nc <= pc+na, then pb+nc <= pc+nb.
+    let zle_target = le(
+        add_nat(v("pb"), v("nc")),
+        add_nat(v("pc"), v("nb")),
+    );
+    let mut ty = pi(
+        "hle",
+        le(add_nat(v("pa"), v("nc")), add_nat(v("pc"), v("na"))),
+        zle_target.clone(),
+    );
+    ty = pi(
+        "heq",
+        eq(nat(), add_nat(v("pa"), v("nb")), add_nat(v("pb"), v("na"))),
+        ty,
+    );
+    for name in ["nc", "nb", "na", "pc", "pb", "pa"] {
+        ty = pi(name, nat(), ty);
+    }
+
+    let zle_body = {
+        use crate::poly::{poly_identity_proof, PolyExpr as P};
+        let pa = v("pa"); let pb = v("pb"); let pc = v("pc");
+        let na = v("na"); let nb = v("nb"); let nc = v("nc");
+        let old_small = add_nat(pa.clone(), nc.clone());
+        let old_large = add_nat(pc.clone(), na.clone());
+        let new_small = add_nat(pb.clone(), nc.clone());
+        let new_large = add_nat(pc.clone(), nb.clone());
+        let hpred = lam(
+            "k",
+            nat(),
+            eq(nat(), old_large.clone(), add_nat(old_small.clone(), v("k"))),
+        );
+        let hexists_ty = apps(cl("Exists", vec![u_succ(u0())]), &[nat(), hpred.clone()]);
+        let hw = apps(c("Nat.le_exists"), &[old_small.clone(), old_large.clone(), v("hle")]);
+
+        let vars = vec![
+            "pa".to_string(), "pb".to_string(), "pc".to_string(),
+            "na".to_string(), "nb".to_string(), "nc".to_string(), "k".to_string(),
+        ];
+        let pv = |i| P::var(i);
+        let pa_p = pv(0); let pb_p = pv(1); let pc_p = pv(2);
+        let na_p = pv(3); let nb_p = pv(4); let nc_p = pv(5); let k_p = pv(6);
+        let ring_eq = |l: P, r: P| {
+            poly_identity_proof(&l, &r, &vars)
+                .expect("fixed z-order rearrangement must normalize")
+        };
+
+        let start = add_nat(pa.clone(), new_large.clone());
+        let x1 = add_nat(pc.clone(), add_nat(pa.clone(), nb.clone()));
+        let x2 = add_nat(pc.clone(), add_nat(pb.clone(), na.clone()));
+        let x3 = add_nat(pb.clone(), old_large.clone());
+        let x4 = add_nat(pb.clone(), add_nat(old_small.clone(), v("k")));
+        let end_sum = add_nat(pa.clone(), add_nat(new_small.clone(), v("k")));
+
+        let r1 = ring_eq(
+            P::add(pa_p.clone(), P::add(pc_p.clone(), nb_p.clone())),
+            P::add(pc_p.clone(), P::add(pa_p.clone(), nb_p.clone())),
+        );
+        let ce = nat_congr(
+            lam("__zle_t", nat(), add_nat(pc.clone(), v("__zle_t"))),
+            v("heq"),
+            add_nat(pa.clone(), nb.clone()),
+            add_nat(pb.clone(), na.clone()),
+        );
+        let r2 = ring_eq(
+            P::add(pc_p.clone(), P::add(pb_p.clone(), na_p.clone())),
+            P::add(pb_p.clone(), P::add(pc_p.clone(), na_p.clone())),
+        );
+        let ch = nat_congr(
+            lam("__zle_u", nat(), add_nat(pb.clone(), v("__zle_u"))),
+            v("hk"),
+            old_large.clone(),
+            add_nat(old_small.clone(), v("k")),
+        );
+        let r3 = ring_eq(
+            P::add(pb_p.clone(), P::add(P::add(pa_p.clone(), nc_p.clone()), k_p.clone())),
+            P::add(pa_p.clone(), P::add(P::add(pb_p.clone(), nc_p.clone()), k_p.clone())),
+        );
+        let t1 = nat_trans(r1, ce, start.clone(), x1.clone(), x2.clone());
+        let t2 = nat_trans(t1, r2, start.clone(), x2.clone(), x3.clone());
+        let t3 = nat_trans(t2, ch, start.clone(), x3.clone(), x4.clone());
+        let t4 = nat_trans(t3, r3, start, x4, end_sum);
+        let cancelled = apps(
+            c("Nat.add_cancel_left"),
+            &[pa.clone(), new_large.clone(), add_nat(new_small.clone(), v("k")), t4],
+        );
+        let sum_eq_target = nat_symm(
+            cancelled,
+            new_large.clone(),
+            add_nat(new_small.clone(), v("k")),
+        );
+        let transport_motive = lam(
+            "m",
+            nat(),
+            lam(
+                "_heq",
+                eq(nat(), add_nat(new_small.clone(), v("k")), v("m")),
+                le(new_small.clone(), v("m")),
+            ),
+        );
+        let transported = apps(
+            cl("Eq.rec", vec![u_succ(u0()), u0()]),
+            &[
+                nat(),
+                add_nat(new_small.clone(), v("k")),
+                transport_motive,
+                apps(c("Nat.le_add_right"), &[new_small.clone(), v("k")]),
+                new_large.clone(),
+                sum_eq_target,
+            ],
+        );
+        let minor = lam(
+            "k",
+            nat(),
+            lam("hk", app(hpred.clone(), v("k")), transported),
+        );
+        let elim_motive = lam(
+            "_witness",
+            hexists_ty,
+            le(new_small.clone(), new_large.clone()),
+        );
+        apps(
+            cl("Exists.rec", vec![u_succ(u0()), u0()]),
+            &[nat(), hpred, elim_motive, minor, hw],
+        )
+    };
+    let mut val = lam(
+        "hle",
+        le(add_nat(v("pa"), v("nc")), add_nat(v("pc"), v("na"))),
+        zle_body,
+    );
+    val = lam(
+        "heq",
+        eq(nat(), add_nat(v("pa"), v("nb")), add_nat(v("pb"), v("na"))),
+        val,
+    );
+    for name in ["nc", "nb", "na", "pc", "pb", "pa"] {
+        val = lam(name, nat(), val);
+    }
+    add_thm(k, "Nat.zle_congr_core", ty, val)?;
+
+    // zsucc_eqv_core : successor form of equality congruence used when the
+    // strict integer order unfolds to le (x+1) y.
+    let zsucc_target = eq(
+        nat(),
+        add_nat(add_nat(v("pa"), lit_nat(1)), add_nat(v("nb"), zero())),
+        add_nat(add_nat(v("pb"), lit_nat(1)), add_nat(v("na"), zero())),
+    );
+    let mut ty = pi(
+        "heq",
+        eq(nat(), add_nat(v("pa"), v("nb")), add_nat(v("pb"), v("na"))),
+        zsucc_target,
+    );
+    for name in ["nb", "na", "pb", "pa"] {
+        ty = pi(name, nat(), ty);
+    }
+    let zsucc_body = {
+        use crate::poly::{poly_identity_proof, PolyExpr as P};
+        let vars = vec![
+            "pa".to_string(), "pb".to_string(), "na".to_string(), "nb".to_string(),
+        ];
+        let one = lit_nat(1);
+        let start = add_nat(add_nat(v("pa"), one.clone()), add_nat(v("nb"), zero()));
+        let mid1 = add_nat(add_nat(v("pa"), v("nb")), one.clone());
+        let mid2 = add_nat(add_nat(v("pb"), v("na")), one.clone());
+        let end = add_nat(add_nat(v("pb"), one.clone()), add_nat(v("na"), zero()));
+        let lp = P::add(P::add(P::var(0), P::konst(1)), P::add(P::var(3), P::konst(0)));
+        let mp = P::add(P::add(P::var(0), P::var(3)), P::konst(1));
+        let rp = P::add(P::add(P::var(1), P::konst(1)), P::add(P::var(2), P::konst(0)));
+        let r1 = poly_identity_proof(&lp, &mp, &vars)
+            .expect("fixed successor rearrangement must normalize");
+        let hc = nat_congr(
+            lam("__zsucc_t", nat(), add_nat(v("__zsucc_t"), one.clone())),
+            v("heq"),
+            add_nat(v("pa"), v("nb")),
+            add_nat(v("pb"), v("na")),
+        );
+        let r2 = poly_identity_proof(
+            &P::add(P::add(P::var(1), P::var(2)), P::konst(1)),
+            &rp,
+            &vars,
+        )
+        .expect("fixed successor rearrangement must normalize");
+        nat_trans(
+            nat_trans(r1, hc, start.clone(), mid1.clone(), mid2.clone()),
+            r2,
+            start,
+            mid2,
+            end,
+        )
+    };
+    let mut val = lam(
+        "heq",
+        eq(nat(), add_nat(v("pa"), v("nb")), add_nat(v("pb"), v("na"))),
+        zsucc_body,
+    );
+    for name in ["nb", "na", "pb", "pa"] {
+        val = lam(name, nat(), val);
+    }
+    add_thm(k, "Nat.zsucc_eqv_core", ty, val)?;
 
     // one_le_mul : ∀ a b, le 1 a -> le 1 b -> le 1 (a*b).
     // Chain: 1 <= a = a*1 <= a*b, using multiplication monotonicity in the
