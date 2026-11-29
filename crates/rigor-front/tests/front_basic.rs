@@ -245,6 +245,12 @@ theorem square_nonneg (given x : Rat) : Rat.le Rat.zero (x * x) := by
   solve rat
 theorem neg_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.neg x) * (Rat.neg x)) := by
   solve rat
+theorem sum_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x + y) * (x + y)) := by
+  solve rat
+theorem sub_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x - y) * (x - y)) := by
+  solve rat
+theorem abs_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.abs x) * (Rat.abs x)) := by
+  solve rat
 theorem symbolic_div_is_mul_inv (given x y : Rat) : Rat.eqv (Rat.div x y) (x * Rat.inv y) := by
   solve rat
 theorem shadowed_order_binder (given __nle_m : Nat) : Rat.le (Rat.ofNat __nle_m) (Rat.ofNat (__nle_m + 1)) := by

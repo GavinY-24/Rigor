@@ -828,9 +828,7 @@ fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
 
 const ORDER_NORMAL_FORM_LIMIT: usize = 2_000;
 
-fn nat_square_ineq_proof(
-    small_poly: &PolyExpr,
-    large_poly: &PolyExpr,
+fn nat_two_mul_le_add_squares_direct_proof(
     p: &PolyExpr,
     q: &PolyExpr,
     vars: &[String],
@@ -839,17 +837,10 @@ fn nat_square_ineq_proof(
     // the opposite branch is transported by semiring equality proofs.
     let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
     let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
-    for e in [small_poly, &core_l, &core_r, large_poly] {
+    for e in [&core_l, &core_r] {
         normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
             .map_err(|_| "square inequality normal form exceeds expansion limit".to_string())?;
     }
-    let eq_small_core = crate::poly::poly_identity_proof(small_poly, &core_l, vars)
-        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
-    let eq_core_large = crate::poly::poly_identity_proof(&core_r, large_poly, vars)
-        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
-
-    let small_n = poly_to_nexpr(small_poly, vars);
-    let large_n = poly_to_nexpr(large_poly, vars);
     let core_l_n = poly_to_nexpr(&core_l, vars);
     let core_r_n = poly_to_nexpr(&core_r, vars);
     let p_n = poly_to_nexpr(p, vars);
@@ -894,7 +885,7 @@ fn nat_square_ineq_proof(
             )
         },
     );
-    let hcore = apps(
+    Ok(apps(
         cl("Or.rec", vec![Level::Zero]),
         &[
             le_pq,
@@ -904,7 +895,35 @@ fn nat_square_ineq_proof(
             right,
             apps(c("Nat.le_total"), &[p_n, q_n]),
         ],
-    );
+    ))
+}
+
+fn nat_square_ineq_proof(
+    small_poly: &PolyExpr,
+    large_poly: &PolyExpr,
+    p: &PolyExpr,
+    q: &PolyExpr,
+    vars: &[String],
+) -> Result<NExpr, String> {
+    let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
+    let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
+    for e in [small_poly, &core_l, &core_r, large_poly] {
+        normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
+            .map_err(|_| "square inequality normal form exceeds expansion limit".to_string())?;
+    }
+    let eq_small_core = crate::poly::poly_identity_proof(small_poly, &core_l, vars)
+        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
+    let eq_core_large = crate::poly::poly_identity_proof(&core_r, large_poly, vars)
+        .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
+
+    let small_n = poly_to_nexpr(small_poly, vars);
+    let large_n = poly_to_nexpr(large_poly, vars);
+    let core_l_n = poly_to_nexpr(&core_l, vars);
+    let core_r_n = poly_to_nexpr(&core_r, vars);
+    let p_n = poly_to_nexpr(p, vars);
+    let q_n = poly_to_nexpr(q, vars);
+    let hcore = apps(c("Nat.two_mul_le_add_squares"), &[p_n, q_n]);
+
     let h_small_core = nat_le_of_eq(small_n.clone(), core_l_n.clone(), eq_small_core);
     let h_core_large = nat_le_of_eq(core_r_n.clone(), large_n.clone(), eq_core_large);
     let h1 = apps(
@@ -917,6 +936,30 @@ fn nat_square_ineq_proof(
     ))
 }
 
+fn rat_square_nonneg_direct_proof(x: &NExpr) -> Result<NExpr, String> {
+    let mut enc = RatEncode::default();
+    let xq = enc.rat(x)?;
+    if xq.num.too_large {
+        return Err("solve rat: raw product expansion is too large".into());
+    }
+    let sq = xq.clone().mul(xq.clone());
+    let zero = QPoly {
+        num: ZPoly::new(pk(0), pk(0)),
+        den: pk(1),
+    };
+    let (a, b) = qpoly_order_cross(zero, sq)?;
+    let small_poly = padd(a.pos.clone(), b.neg.clone());
+    let large_poly = padd(b.pos.clone(), a.neg.clone());
+    let proof = nat_square_ineq_proof(
+        &small_poly,
+        &large_poly,
+        &xq.num.pos,
+        &xq.num.neg,
+        &enc.vars,
+    )?;
+    Ok(wrap_rat_atoms(proof, &enc))
+}
+
 /// Proof-producing rational `Rat.le`/`Rat.lt` procedure. Closed comparisons
 /// are decided directly. For open comparisons, cross-multiplication reduces
 /// the goal to a Nat polynomial inequality; this proves the important
@@ -925,12 +968,27 @@ fn nat_square_ineq_proof(
 pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<NExpr, String> {
     let mut enc = RatEncode::default();
     let l = enc.rat(lhs)?;
-    let r = enc.rat(rhs)?;
-    if l.num.too_large || r.num.too_large {
+    if l.num.too_large {
         return Err("solve rat: raw product expansion is too large".into());
     }
     let zero_lhs_input = matches!(&l.num.pos, PolyExpr::Const(n) if n.is_zero())
         && matches!(&l.num.neg, PolyExpr::Const(n) if n.is_zero());
+    // A universal square fact needs no arithmetic encoding of the square at
+    // all. Recognize it before expanding the right-hand side so factored
+    // expressions do not hit the solver's arithmetic expansion guard.
+    if !strict && zero_lhs_input {
+        let (rhead, rargs) = nspine(rhs);
+        if matches!(&rhead, NExpr::Const(name, _) if name == "Rat.mul")
+            && rargs.len() == 2
+            && rargs[0] == rargs[1]
+        {
+            return Ok(apps(c("Rat.square_nonneg"), &[rargs[0].clone()]));
+        }
+    }
+    let r = enc.rat(rhs)?;
+    if r.num.too_large {
+        return Err("solve rat: raw product expansion is too large".into());
+    }
     let (a, b) = qpoly_order_cross(l, r)?;
     let mut small_poly = padd(a.pos.clone(), b.neg.clone());
     let large_poly = padd(b.pos.clone(), a.neg.clone());
@@ -944,40 +1002,6 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
             poly_closed_value(&large_poly),
         ) {
             return nat_le_closed_proof(small, &large);
-        }
-    }
-
-    // nonlinear square fragment: 0 <= x*x. The coefficientwise test cannot
-    // see the square-of-difference inequality, but the Nat lemma proved above
-    // plus le_total covers it. Keep this ahead of the generic containment
-    // failure; if the square normalization does not match, fall through to
-    // the ordinary fragment unchanged.
-    if !strict {
-        let zero_lhs = zero_lhs_input;
-        let (rhead, rargs) = nspine(rhs);
-        if zero_lhs
-            && matches!(&rhead, NExpr::Const(name, _) if name == "Rat.mul")
-            && rargs.len() == 2
-            && rargs[0] == rargs[1]
-        {
-            let x = rargs[0].clone();
-            // Use the same numerator encoding as the already-encoded square.
-            // In particular `Rat.neg` swaps the positive/negative raw-pair
-            // components; projecting the uninterpreted surface term would
-            // produce different opaque atoms and miss the square fragment.
-            if let Ok(xq) = enc.rat(&x) {
-                if !xq.num.too_large {
-                    if let Ok(proof) = nat_square_ineq_proof(
-                        &small_poly,
-                        &large_poly,
-                        &xq.num.pos,
-                        &xq.num.neg,
-                        &enc.vars,
-                    ) {
-                        return Ok(wrap_rat_atoms(proof, &enc));
-                    }
-                }
-            }
         }
     }
 
@@ -1769,6 +1793,24 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         ),
     )?;
 
+    // Unconditional nonlinear Nat fact used by the rational square solver.
+    // The case split is kernel-checked once here; solver-generated proofs then
+    // instantiate this theorem instead of embedding the induction every time.
+    {
+        let vars = vec!["a".to_string(), "b".to_string()];
+        let pa = pv(0);
+        let pb = pv(1);
+        let body = nat_two_mul_le_add_squares_direct_proof(&pa, &pb, &vars)?;
+        let lhs = nat_mul(nat_mul(lit(2), v("a")), v("b"));
+        let rhs = nat_add(nat_mul(v("a"), v("a")), nat_mul(v("b"), v("b")));
+        add_thm(
+            k,
+            "Nat.two_mul_le_add_squares",
+            pi("a", nat(), pi("b", nat(), nat_le(lhs, rhs))),
+            lam("a", nat(), lam("b", nat(), body)),
+        )?;
+    }
+
     // Basic order facts exported for later Cauchy proofs. The proof terms are
     // generated by the same coefficientwise ordered-semiring solver, but are
     // kernel-checked here once and then reused as ordinary theorems.
@@ -1786,6 +1828,13 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         "Rat.abs_nonneg",
         pi("x", rat(), rat_le(rat_zero(), rat_abs(v("x")))),
         lam("x", rat(), abs_nonneg_body),
+    )?;
+    let square_nonneg_body = rat_square_nonneg_direct_proof(&xexpr)?;
+    add_thm(
+        k,
+        "Rat.square_nonneg",
+        pi("x", rat(), rat_le(rat_zero(), rat_mul(v("x"), v("x")))),
+        lam("x", rat(), square_nonneg_body),
     )?;
 
     // Cauchy sequences of rationals:
