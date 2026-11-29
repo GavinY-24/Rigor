@@ -6,6 +6,7 @@
 //! kernel-checked; it is the substrate later ring, order, and completeness
 //! developments build on, not an axiomatization.
 
+use crate::poly::PolyExpr;
 use rigor_kernel::*;
 use rigor_spec::BigUint;
 
@@ -41,6 +42,31 @@ fn nat() -> NExpr {
 }
 fn int() -> NExpr {
     c("Int")
+}
+fn nat_add(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Nat.add"), &[x, y])
+}
+fn nat_mul(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Nat.mul"), &[x, y])
+}
+fn nat_succ(x: NExpr) -> NExpr {
+    app(c("Nat.succ"), x)
+}
+
+fn pv(i: usize) -> PolyExpr {
+    PolyExpr::var(i)
+}
+fn pk(n: u64) -> PolyExpr {
+    PolyExpr::konst(n)
+}
+fn padd(a: PolyExpr, b: PolyExpr) -> PolyExpr {
+    PolyExpr::add(a, b)
+}
+fn nat_poly_proof(vars: &[String], lhs: PolyExpr, rhs: PolyExpr) -> Result<NExpr, String> {
+    crate::poly::poly_identity_proof(&lhs, &rhs, vars)
+}
+fn int_add(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Int.add"), &[x, y])
 }
 fn rat() -> NExpr {
     c("Rat")
@@ -83,6 +109,9 @@ fn nat_le(x: NExpr, y: NExpr) -> NExpr {
 }
 fn rat_valid(x: NExpr) -> NExpr {
     app(c("Rat.valid"), x)
+}
+fn rat_eqv(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Rat.eqv"), &[x, y])
 }
 fn real_seq(x: NExpr) -> NExpr {
     NExpr::Proj("Real".to_string(), 0, Box::new(x))
@@ -230,6 +259,9 @@ fn add_thm(k: &mut Kernel, name: &str, ty: NExpr, val: NExpr) -> Result<(), Stri
 /// Add the first checked layer of analysis. Everything here is a definition or
 /// a theorem with a kernel proof term; no Real/Complex operation is an axiom.
 pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
+    add_def(k, "Int.zero", int(), int_of_nat(lit(0)))?;
+    add_def(k, "Int.one", int(), int_of_nat(lit(1)))?;
+
     // Int.abs by constructor case split.
     add_def(
         k,
@@ -250,11 +282,260 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         ),
     )?;
 
+    add_def(
+        k,
+        "Int.sub",
+        pi("x", int(), pi("y", int(), int())),
+        lam(
+            "x",
+            int(),
+            lam("y", int(), int_add(v("x"), app(c("Int.neg"), v("y")))),
+        ),
+    )?;
+
+    // First integer algebra lemma, proved by induction on the two integer
+    // constructors. The nonnegative case uses the corresponding Nat lemma plus
+    // constructor congruence; the negative case is definitional.
+    let int_add_zero_ty = pi(
+        "x",
+        int(),
+        eq1(int(), int_add(v("x"), c("Int.zero")), v("x")),
+    );
+    let ofnat_case = lam(
+        "n",
+        nat(),
+        apps(
+            c("congrArg"),
+            &[
+                nat(),
+                int(),
+                lam("m", nat(), int_of_nat(v("m"))),
+                nat_add(v("n"), lit(0)),
+                v("n"),
+                app(c("Nat.add_zero"), v("n")),
+            ],
+        ),
+    );
+    let int_add_zero_proof = lam(
+        "x",
+        int(),
+        apps(
+            cl("Int.rec", vec![Level::Zero]),
+            &[
+                lam(
+                    "x2",
+                    int(),
+                    eq1(int(), int_add(v("x2"), c("Int.zero")), v("x2")),
+                ),
+                ofnat_case,
+                lam("n", nat(), refl1(int(), app(c("Int.negSucc"), v("n")))),
+                v("x"),
+            ],
+        ),
+    );
+    add_thm(k, "Int.add_zero", int_add_zero_ty, int_add_zero_proof)?;
+
+    // Multiplicative right identity for integers. Both constructor cases
+    // reduce to the corresponding Nat identity under a constructor/context map.
+    let int_mul_one_ty = pi(
+        "x",
+        int(),
+        eq1(int(), apps(c("Int.mul"), &[v("x"), c("Int.one")]), v("x")),
+    );
+    let mul_one_ofnat = lam(
+        "n",
+        nat(),
+        apps(
+            c("congrArg"),
+            &[
+                nat(),
+                int(),
+                lam("m", nat(), int_of_nat(v("m"))),
+                nat_mul(v("n"), lit(1)),
+                v("n"),
+                app(c("Nat.mul_one"), v("n")),
+            ],
+        ),
+    );
+    let mul_one_negsucc = lam(
+        "n",
+        nat(),
+        apps(
+            c("congrArg"),
+            &[
+                nat(),
+                int(),
+                lam("m", nat(), apps(c("Int.ofDiff"), &[lit(0), v("m")])),
+                nat_mul(nat_succ(v("n")), lit(1)),
+                nat_succ(v("n")),
+                app(c("Nat.mul_one"), nat_succ(v("n"))),
+            ],
+        ),
+    );
+    let int_mul_one_proof = lam(
+        "x",
+        int(),
+        apps(
+            cl("Int.rec", vec![Level::Zero]),
+            &[
+                lam(
+                    "x2",
+                    int(),
+                    eq1(int(), apps(c("Int.mul"), &[v("x2"), c("Int.one")]), v("x2")),
+                ),
+                mul_one_ofnat,
+                mul_one_negsucc,
+                v("x"),
+            ],
+        ),
+    );
+    add_thm(k, "Int.mul_one", int_mul_one_ty, int_mul_one_proof)?;
+
+    // Integer addition commutes. The mixed-sign cases are definitional; the
+    // same-sign cases delegate their Nat obligations to the proof-producing
+    // polynomial normalizer rather than hand-written rearrangement chains.
+    let comm_vars = vec!["a".to_string(), "b".to_string()];
+    let pos_pos = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            apps(
+                c("congrArg"),
+                &[
+                    nat(),
+                    int(),
+                    lam("z", nat(), int_of_nat(v("z"))),
+                    nat_add(v("a"), v("b")),
+                    nat_add(v("b"), v("a")),
+                    nat_poly_proof(&comm_vars, padd(pv(0), pv(1)), padd(pv(1), pv(0)))?,
+                ],
+            ),
+        ),
+    );
+    let neg_neg = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            apps(
+                c("congrArg"),
+                &[
+                    nat(),
+                    int(),
+                    lam("z", nat(), app(c("Int.negSucc"), v("z"))),
+                    nat_add(v("a"), nat_succ(v("b"))),
+                    nat_add(v("b"), nat_succ(v("a"))),
+                    nat_poly_proof(
+                        &comm_vars,
+                        padd(pv(0), padd(pk(1), pv(1))),
+                        padd(pv(1), padd(pk(1), pv(0))),
+                    )?,
+                ],
+            ),
+        ),
+    );
+    // The positive/positive case above is not definitional, so replace its
+    // placeholder reflexive leaf with the polynomial-backed proof.
+    let pos_case = lam(
+        "a",
+        nat(),
+        apps(
+            cl("Int.rec", vec![Level::Zero]),
+            &[
+                lam(
+                    "y2",
+                    int(),
+                    eq1(
+                        int(),
+                        int_add(int_of_nat(v("a")), v("y2")),
+                        int_add(v("y2"), int_of_nat(v("a"))),
+                    ),
+                ),
+                app(pos_pos.clone(), v("a")),
+                lam(
+                    "b",
+                    nat(),
+                    refl1(int(), apps(c("Int.ofDiff"), &[v("a"), nat_succ(v("b"))])),
+                ),
+                v("y"),
+            ],
+        ),
+    );
+    let neg_case = lam(
+        "a",
+        nat(),
+        apps(
+            cl("Int.rec", vec![Level::Zero]),
+            &[
+                lam(
+                    "y2",
+                    int(),
+                    eq1(
+                        int(),
+                        int_add(app(c("Int.negSucc"), v("a")), v("y2")),
+                        int_add(v("y2"), app(c("Int.negSucc"), v("a"))),
+                    ),
+                ),
+                lam(
+                    "b",
+                    nat(),
+                    refl1(int(), apps(c("Int.ofDiff"), &[v("b"), nat_succ(v("a"))])),
+                ),
+                app(neg_neg.clone(), v("a")),
+                v("y"),
+            ],
+        ),
+    );
+    let int_add_comm_proof = lam(
+        "x",
+        int(),
+        lam(
+            "y",
+            int(),
+            apps(
+                cl("Int.rec", vec![Level::Zero]),
+                &[
+                    lam(
+                        "x2",
+                        int(),
+                        eq1(int(), int_add(v("x2"), v("y")), int_add(v("y"), v("x2"))),
+                    ),
+                    pos_case,
+                    neg_case,
+                    v("x"),
+                ],
+            ),
+        ),
+    );
+    add_thm(
+        k,
+        "Int.add_comm",
+        pi(
+            "x",
+            int(),
+            pi(
+                "y",
+                int(),
+                eq1(int(), int_add(v("x"), v("y")), int_add(v("y"), v("x"))),
+            ),
+        ),
+        int_add_comm_proof,
+    )?;
+
     // Basic rational constants and operations. `Rat` is represented as a raw
     // numerator/denominator pair, so comparisons must use `Rat.lt`/`Rat.le`;
     // raw definitional equality is intentionally not rational equality.
     add_def(k, "Rat.zero", rat(), rat_mk(int_of_nat(lit(0)), lit(1)))?;
     add_def(k, "Rat.one", rat(), rat_mk(int_of_nat(lit(1)), lit(1)))?;
+    add_def(
+        k,
+        "Rat.ofNat",
+        pi("n", nat(), rat()),
+        lam("n", nat(), rat_mk(int_of_nat(v("n")), lit(1))),
+    )?;
     add_def(
         k,
         "Rat.neg",
@@ -275,6 +556,45 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             lam("y", rat(), rat_add(v("x"), rat_neg(v("y")))),
         ),
     )?;
+    // Reciprocal and division on valid nonzero representatives. The sign is
+    // always carried by the numerator, keeping denominators positive naturals.
+    add_def(
+        k,
+        "Rat.inv",
+        pi("x", rat(), rat()),
+        lam(
+            "x",
+            rat(),
+            apps(
+                cl("Int.rec", vec![type1()]),
+                &[
+                    lam("_", int(), rat()),
+                    lam("n", nat(), rat_mk(int_of_nat(den(v("x"))), v("n"))),
+                    lam(
+                        "n",
+                        nat(),
+                        rat_mk(app(c("Int.neg"), int_of_nat(den(v("x")))), nat_succ(v("n"))),
+                    ),
+                    num(v("x")),
+                ],
+            ),
+        ),
+    )?;
+    add_def(
+        k,
+        "Rat.div",
+        pi("x", rat(), pi("y", rat(), rat())),
+        lam(
+            "x",
+            rat(),
+            lam(
+                "y",
+                rat(),
+                apps(c("Rat.mul"), &[v("x"), app(c("Rat.inv"), v("y"))]),
+            ),
+        ),
+    )?;
+
     add_def(
         k,
         "Rat.abs",
@@ -283,6 +603,28 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             "x",
             rat(),
             rat_mk(app(c("Int.abs"), num(v("x"))), den(v("x"))),
+        ),
+    )?;
+
+    // Rational equality as cross-multiplication of representatives. Unlike
+    // raw structural equality, this identifies 1/2 with 2/4; it is the correct
+    // equality relation for valid representatives.
+    add_def(
+        k,
+        "Rat.eqv",
+        pi("x", rat(), pi("y", rat(), NExpr::prop())),
+        lam(
+            "x",
+            rat(),
+            lam(
+                "y",
+                rat(),
+                eq1(
+                    int(),
+                    apps(c("Int.mul"), &[num(v("x")), int_of_nat(den(v("y")))]),
+                    apps(c("Int.mul"), &[num(v("y")), int_of_nat(den(v("x")))]),
+                ),
+            ),
         ),
     )?;
 
@@ -309,7 +651,7 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
                 int(),
                 apps(
                     c("Int.le"),
-                    &[apps(c("Int.add"), &[v("x"), int_of_nat(lit(1))]), v("y")],
+                    &[apps(c("Int.add"), &[v("x"), c("Int.one")]), v("y")],
                 ),
             ),
         ),
@@ -581,6 +923,12 @@ mod tests {
     fn bootstrap_includes_checked_real_zero() {
         let k = bootstrap_kernel().expect("stdlib bootstrap");
         for name in [
+            "Int.sub",
+            "Rat.div",
+            "Rat.eqv",
+            "Int.add_zero",
+            "Int.mul_one",
+            "Int.add_comm",
             "Real.isCauchy",
             "Real",
             "Real.zeroSeq_valid",

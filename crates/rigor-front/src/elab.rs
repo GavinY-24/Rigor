@@ -811,15 +811,15 @@ impl Elab {
                 let b2 = self.elaborate(ctx, b, obs)?;
                 let ns = self.head_type_name(ctx, &a2).unwrap_or_else(|| "Nat".into());
                 if (op == Div || op == Mod) && self.strict {
-                    let literal_ok = matches!(b, STerm::Lit(n) if !n.is_zero());
+                    let literal_ok = syntactically_nonzero(b);
                     if !literal_ok {
                         // Obligation: the denominator is nonzero. It must be
                         // *proved* in the surrounding proof; it is never
                         // silently added as a hypothesis.
-                        let (eq_ty, zero) = if ns == "Int" {
-                            (NExpr::const_("Int"), apps(NExpr::const_("Int.ofNat"), &[NExpr::LitNat(BigUint::zero())]))
-                        } else {
-                            (nat_const("Nat"), NExpr::LitNat(BigUint::zero()))
+                        let (eq_ty, zero) = match ns.as_str() {
+                            "Int" => (NExpr::const_("Int"), apps(NExpr::const_("Int.ofNat"), &[NExpr::LitNat(BigUint::zero())])),
+                            "Rat" => (NExpr::const_("Rat"), NExpr::const_("Rat.zero")),
+                            _ => (nat_const("Nat"), NExpr::LitNat(BigUint::zero())),
                         };
                         let lvl = self.sort_level_of(ctx, &eq_ty)?;
                         let eq = apps(NExpr::Const("Eq".into(), vec![lvl]), &[eq_ty, b2.clone(), zero]);
@@ -832,7 +832,9 @@ impl Elab {
                     ("Int", Sub) => "Int.sub",
                     ("Int", Mul) => "Int.mul",
                     ("Rat", Add) => "Rat.add",
+                    ("Rat", Sub) => "Rat.sub",
                     ("Rat", Mul) => "Rat.mul",
+                    ("Rat", Div) => "Rat.div",
                     ("Nat", Add) => "Nat.add",
                     ("Nat", Sub) => "Nat.sub",
                     ("Nat", Mul) => "Nat.mul",
@@ -850,6 +852,14 @@ impl Elab {
 // ---------------------------------------------------------------------------
 // Tactic execution
 // ---------------------------------------------------------------------------
+
+fn syntactically_nonzero(t: &STerm) -> bool {
+    match t {
+        STerm::Lit(n) => !n.is_zero(),
+        STerm::App(f, a) => matches!(&**f, STerm::Ident(name) if name == "Rat.ofNat") && matches!(&**a, STerm::Lit(n) if !n.is_zero()),
+        _ => false,
+    }
+}
 
 fn goal_marker(id: usize) -> String {
     format!("__rigor_goal_{id}")
