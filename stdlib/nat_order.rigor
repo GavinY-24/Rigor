@@ -206,3 +206,47 @@ theorem z_le_mul_ofNat_right (given x y : Z) (given k : Nat) : Z.le x y -> Z.le 
         solve poly
       have h1 : Nat.le ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) := nat_le_eq_congr_left ((pos + neg'1) * k) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) heql hs
       exact nat_le_eq_congr_right ((pos'1 + neg) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) heqr h1
+
+theorem nat_mul_sub_distrib (given k p n : Nat) : k * Nat.sub p n = Nat.sub (k * p) (k * n) := by
+  have ht : Or (Nat.le n p) (Nat.le p n) := Nat.le_total n p
+  cases ht
+  case inl
+    have hw : Exists Nat (fun (d : Nat) => p = n + d) := Nat.le_exists n p h
+    cases hw
+    case intro
+      have hsub : Nat.sub p n = w := by
+        calc
+          Nat.sub p n = Nat.sub (n + w) n := congrArg Nat Nat (fun (t : Nat) => Nat.sub t n) p (n + w) h'1
+          _ = Nat.sub (w + n) n := congrArg Nat Nat (fun (t : Nat) => Nat.sub t n) (n + w) (w + n) (Nat.add_comm n w)
+          _ = w := nat_sub_add_cancel w n
+      have hmulp : k * p = k * n + k * w := by
+        calc
+          k * p = k * (n + w) := congrArg Nat Nat (fun (t : Nat) => k * t) p (n + w) h'1
+          _ = k * n + k * w := Nat.mul_add k n w
+      have hright : Nat.sub (k * p) (k * n) = k * w := by
+        calc
+          Nat.sub (k * p) (k * n) = Nat.sub (k * n + k * w) (k * n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (k * n)) (k * p) (k * n + k * w) hmulp
+          _ = Nat.sub (k * w + k * n) (k * n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (k * n)) (k * n + k * w) (k * w + k * n) (Nat.add_comm (k * n) (k * w))
+          _ = k * w := nat_sub_add_cancel (k * w) (k * n)
+      calc
+        k * Nat.sub p n = k * w := congrArg Nat Nat (fun (t : Nat) => k * t) (Nat.sub p n) w hsub
+        _ = Nat.sub (k * p) (k * n) := Eq.symm Nat (Nat.sub (k * p) (k * n)) (k * w) hright
+  case inr
+    have hz : Nat.sub p n = 0 := nat_sub_eq_zero_of_le p n h
+    have hkm : Nat.le (k * p) (k * n) := Nat.mul_le_mul_left k p n h
+    have hzr : Nat.sub (k * p) (k * n) = 0 := nat_sub_eq_zero_of_le (k * p) (k * n) hkm
+    calc
+      k * Nat.sub p n = k * 0 := congrArg Nat Nat (fun (t : Nat) => k * t) (Nat.sub p n) 0 hz
+      _ = 0 := Nat.mul_zero k
+      _ = Nat.sub (k * p) (k * n) := Eq.symm Nat (Nat.sub (k * p) (k * n)) 0 hzr
+
+theorem nat_dist_mul_left (given k p n : Nat) : nat_dist (k * p) (k * n) = k * nat_dist p n := by
+  have h1 : k * Nat.sub p n = Nat.sub (k * p) (k * n) := nat_mul_sub_distrib k p n
+  have h2 : k * Nat.sub n p = Nat.sub (k * n) (k * p) := nat_mul_sub_distrib k n p
+  have hsum : Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + k * Nat.sub n p := by
+    calc
+      Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + Nat.sub (k * n) (k * p) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (k * n) (k * p)) (Nat.sub (k * p) (k * n)) (k * Nat.sub p n) (Eq.symm Nat (k * Nat.sub p n) (Nat.sub (k * p) (k * n)) h1)
+      _ = k * Nat.sub p n + k * Nat.sub n p := congrArg Nat Nat (fun (t : Nat) => k * Nat.sub p n + t) (Nat.sub (k * n) (k * p)) (k * Nat.sub n p) (Eq.symm Nat (k * Nat.sub n p) (Nat.sub (k * n) (k * p)) h2)
+  calc
+    Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + k * Nat.sub n p := hsum
+    _ = k * (Nat.sub p n + Nat.sub n p) := Eq.symm Nat (k * (Nat.sub p n + Nat.sub n p)) (k * Nat.sub p n + k * Nat.sub n p) (Nat.mul_add k (Nat.sub p n) (Nat.sub n p))
