@@ -114,10 +114,9 @@ fn nat_order_library_builds_and_verifies_independently() {
 fn rat_order_library_builds_and_verifies_independently() {
     let dir = workdir("rat-order");
     let bundle = dir.join("rat_order.rigorb");
-    let nat = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/nat_order.rigor");
     let rat = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/rat_order.rigor");
     let out = rigor()
-        .args(["build", nat, rat, "-o", bundle.to_str().unwrap()])
+        .args(["build", rat, "-o", bundle.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));

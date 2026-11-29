@@ -1,0 +1,5 @@
+module Examples.RatTriangle
+import Rigor.RatOrder
+
+theorem triangle_is_available (given x y : Rat) : Rat.le (Rat.abs (x + y)) (Rat.abs x + Rat.abs y) := by
+  exact rat_abs_add_triangle x y

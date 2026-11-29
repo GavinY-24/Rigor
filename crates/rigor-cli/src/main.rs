@@ -150,17 +150,90 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
     Ok(ordered.join("\n"))
 }
 
+
+fn module_imports(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        if let Some(rest) = line.trim().strip_prefix("import ") {
+            for dep in rest.split(',') {
+                let dep = dep.trim();
+                if !dep.is_empty() {
+                    out.push(dep.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn snake_component(s: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if ch.is_ascii_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_lowercase());
+    }
+    out
+}
+
+fn find_stdlib_module(module: &str) -> Option<std::path::PathBuf> {
+    let leaf = module.rsplit('.').next().unwrap_or(module);
+    let file = format!("{}.rigor", snake_component(leaf));
+    let cwd = std::env::current_dir().ok()?;
+    for base in cwd.ancestors() {
+        for candidate in [base.join("stdlib").join(&file), base.join(&file)] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut loaded_modules: std::collections::HashSet<String> = Default::default();
+    fn module_of(src: &str) -> String {
+        src.lines()
+            .map(|l| l.trim())
+            .find_map(|l| l.strip_prefix("module "))
+            .map(|m| m.trim().to_string())
+            .unwrap_or_default()
+    }
+    let mut stack: Vec<String> = paths.to_vec();
+    while let Some(f) = stack.pop() {
+        let src = read_text(&f)?;
+        let name = module_of(&src);
+        if !name.is_empty() && loaded_modules.contains(&name) {
+            continue;
+        }
+        if !name.is_empty() {
+            loaded_modules.insert(name.clone());
+        }
+        for dep in module_imports(&src) {
+            if loaded_modules.contains(&dep) {
+                continue;
+            }
+            if let Some(path) = find_stdlib_module(&dep) {
+                stack.push(path.to_string_lossy().into_owned());
+            } else {
+                return Err(format!("import '{dep}' in {f} was not provided and no matching stdlib module was found"));
+            }
+        }
+        sources.push((f, src));
+    }
+    Ok(sources)
+}
+
 fn cmd_build(args: &Args) -> ExitCode {
     if args.positional.is_empty() {
         return err_exit("usage: rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P]");
     }
-    let mut sources = Vec::new();
-    for f in &args.positional {
-        match read_text(f) {
-            Ok(s) => sources.push((f.clone(), s)),
-            Err(e) => return err_exit(e),
-        }
-    }
+    let sources = match load_sources_with_imports(&args.positional) {
+        Ok(s) => s,
+        Err(e) => return err_exit(e),
+    };
     let combined = match order_sources(&sources) {
         Ok(c) => c,
         Err(e) => return err_exit(e),
