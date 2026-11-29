@@ -283,3 +283,12 @@ theorem rat_eqv_trans (given x y z : Rat) : Rat.valid x -> Rat.valid y -> Rat.va
   have hxz : Rat.le x z := rat_le_trans_valid x y z hvx hvy hvz hxy hyz
   have hzx : Rat.le z x := rat_le_trans_valid z y x hvz hvy hvx hzy hyx
   exact rat_eqv_of_le x z hxz hzx
+
+theorem rat_sub_add_left (given a b c : Rat) : Rat.eqv (Rat.sub (Rat.add a b) c) (Rat.add (Rat.sub a c) b) := by
+  solve rat
+
+theorem rat_sub_add_right (given a b c : Rat) : Rat.eqv (Rat.sub (Rat.add a b) c) (Rat.add a (Rat.sub b c)) := by
+  solve rat
+
+theorem rat_sub_add_distributive (given a b c : Rat) : Rat.eqv (Rat.sub a (Rat.add b c)) (Rat.sub (Rat.sub a b) c) := by
+  solve rat
