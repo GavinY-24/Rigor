@@ -8,3 +8,23 @@ theorem rat_abs_add_triangle (given x y : Rat) : Rat.le (Rat.abs (Rat.add x y)) 
   have hsum : Z.add (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.abs (Z.mul y.num (Z.ofNat x.den))) = Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den)) := z_add_congr (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.abs (Z.mul y.num (Z.ofNat x.den))) (Z.mul (Z.abs y.num) (Z.ofNat x.den)) ha hb
   have hunscaled : Z.le (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) := z_le_eq_congr_right (Z.add (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.abs (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) hsum hzbase
   exact z_le_mul_ofNat_right (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) (x.den * y.den) hunscaled
+
+theorem z_rat_le_add_core (given a b c d : Z) (given A B C D : Nat) : Z.le (Z.mul a (Z.ofNat B)) (Z.mul b (Z.ofNat A)) -> Z.le (Z.mul c (Z.ofNat D)) (Z.mul d (Z.ofNat C)) -> Z.le (Z.mul (Z.add (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A))) (Z.ofNat (B * D))) (Z.mul (Z.add (Z.mul b (Z.ofNat D)) (Z.mul d (Z.ofNat B))) (Z.ofNat (A * C))) := by
+  intro h1
+  intro h2
+  have hs1 : Z.le (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat (C * D))) (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) := z_le_mul_ofNat_right (Z.mul a (Z.ofNat B)) (Z.mul b (Z.ofNat A)) (C * D) h1
+  have hs2 : Z.le (Z.mul (Z.mul c (Z.ofNat D)) (Z.ofNat (A * B))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B))) := z_le_mul_ofNat_right (Z.mul c (Z.ofNat D)) (Z.mul d (Z.ofNat C)) (A * B) h2
+  have hadd : Z.le (Z.add (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat (C * D))) (Z.mul (Z.mul c (Z.ofNat D)) (Z.ofNat (A * B)))) (Z.add (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B)))) := z_add_le_add (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat (C * D))) (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul c (Z.ofNat D)) (Z.ofNat (A * B))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B))) hs1 hs2
+  have heqL : Z.eqv (Z.add (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat (C * D))) (Z.mul (Z.mul c (Z.ofNat D)) (Z.ofNat (A * B)))) (Z.mul (Z.add (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A))) (Z.ofNat (B * D))) := by
+    solve z
+  have heqR : Z.eqv (Z.add (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B)))) (Z.mul (Z.add (Z.mul b (Z.ofNat D)) (Z.mul d (Z.ofNat B))) (Z.ofNat (A * C))) := by
+    solve z
+  have hleft : Z.le (Z.mul (Z.add (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A))) (Z.ofNat (B * D))) (Z.add (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B)))) := Z.le_congr_left (Z.add (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat (C * D))) (Z.mul (Z.mul c (Z.ofNat D)) (Z.ofNat (A * B)))) (Z.mul (Z.add (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A))) (Z.ofNat (B * D))) (Z.add (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B)))) heqL hadd
+  exact z_le_eqv_congr_right (Z.mul (Z.add (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A))) (Z.ofNat (B * D))) (Z.add (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat (C * D))) (Z.mul (Z.mul d (Z.ofNat C)) (Z.ofNat (A * B)))) (Z.mul (Z.add (Z.mul b (Z.ofNat D)) (Z.mul d (Z.ofNat B))) (Z.ofNat (A * C))) heqR hleft
+
+theorem rat_le_add (given x y z w : Rat) : Rat.le x y -> Rat.le z w -> Rat.le (Rat.add x z) (Rat.add y w) := by
+  intro h1
+  intro h2
+  have hi1 : Z.le (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)) := h1
+  have hi2 : Z.le (Z.mul z.num (Z.ofNat w.den)) (Z.mul w.num (Z.ofNat z.den)) := h2
+  exact z_rat_le_add_core x.num y.num z.num w.num x.den y.den z.den w.den hi1 hi2
