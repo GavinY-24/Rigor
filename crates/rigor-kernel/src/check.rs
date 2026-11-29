@@ -644,7 +644,12 @@ impl Kernel {
                 lit(self, args[0])?.add(&lit(self, args[1])?)
             }
             "Nat.mul" if args.len() >= 2 => {
-                lit(self, args[0])?.mul(&lit(self, args[1])?)
+                let a = lit(self, args[0])?;
+                if a.is_zero() {
+                    BigUint::zero()
+                } else {
+                    a.mul(&lit(self, args[1])?)
+                }
             }
             "Nat.sub" if args.len() >= 2 => {
                 let a = lit(self, args[0])?;
@@ -656,12 +661,17 @@ impl Kernel {
                 }
             }
             "Nat.pow" if args.len() >= 2 => {
-                let a = lit(self, args[0])?;
+                // Power recurses on the exponent, so exponent zero discards
+                // the base without evaluating it.
                 let b = lit(self, args[1])?.to_u64()?;
-                if b > 10_000 {
-                    return None;
+                if b == 0 {
+                    BigUint::one()
+                } else {
+                    if b > 10_000 {
+                        return None;
+                    }
+                    lit(self, args[0])?.pow(b)
                 }
-                a.pow(b)
             }
             "Nat.div" if args.len() >= 2 => {
                 let a = lit(self, args[0])?;

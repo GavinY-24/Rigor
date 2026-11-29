@@ -679,8 +679,24 @@ class Kernel:
             for a in args[2:]:
                 result = ("app", result, a)
             return result
-        a, b = lit(args[0]), lit(args[1])
-        if a is None or b is None:
+        if name == "Nat.pow":
+            # Power recurses on the exponent; zero discards the base.
+            b = lit(args[1])
+            if b is None:
+                return None
+            if b == 0:
+                return ("litnat", 1)
+            if b > 10_000:
+                return None
+            a = lit(args[0])
+            return None if a is None else ("litnat", a**b)
+        a = lit(args[0])
+        if a is None:
+            return None
+        if name == "Nat.mul" and a == 0:
+            return ("litnat", 0)
+        b = lit(args[1])
+        if b is None:
             return None
         if name == "Nat.add":
             return ("litnat", a + b)
@@ -688,10 +704,6 @@ class Kernel:
             return ("litnat", a * b)
         if name == "Nat.sub":
             return ("litnat", max(0, a - b))
-        if name == "Nat.pow":
-            if b > 10_000:
-                return None
-            return ("litnat", a**b)
         if name == "Nat.div":
             return ("litnat", 0 if b == 0 else a // b)
         if name == "Nat.mod":

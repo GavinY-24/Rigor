@@ -147,6 +147,10 @@ fn corpus_nonarith_lazy_differential() {
     }
     lines.push("theorem lazy_nonarith : d20 = bigNat := by
   trivial".to_string());
+    lines.push("theorem lazy_zero_computed : (0 + 0) * d20 = 0 := by
+  trivial".to_string());
+    lines.push("theorem lazy_power_zero : Nat.pow d20 0 = 1 := by
+  trivial".to_string());
     corpus_family("nonarith_lazy", &lines.join("
 "));
 }
