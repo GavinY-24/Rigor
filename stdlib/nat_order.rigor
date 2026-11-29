@@ -288,3 +288,13 @@ theorem z_abs_mul_ofNat (given x : Z) (given k : Nat) : Z.abs (Z.mul x (Z.ofNat 
         0 = (nat_dist pos neg) * 0 + 0 := Eq.symm Nat ((nat_dist pos neg) * 0 + 0) 0 hzleft
         _ = (nat_dist pos neg) * 0 + 0 * k := Eq.refl Nat ((nat_dist pos neg) * 0 + 0)
     exact z_mk_congr (nat_dist (pos * k + neg * 0) (pos * 0 + neg * k)) ((nat_dist pos neg) * k + 0 * 0) 0 ((nat_dist pos neg) * 0 + 0 * k) hpos hneg
+
+theorem z_add_congr (given a b c d : Z) (assuming hab : a = b) (assuming hcd : c = d) : Z.add a c = Z.add b d := by
+  calc
+    Z.add a c = Z.add b c := congrArg Z Z (fun (t : Z) => Z.add t c) a b hab
+    _ = Z.add b d := congrArg Z Z (fun (t : Z) => Z.add b t) c d hcd
+
+theorem z_le_eq_congr_right (given a b c : Z) (assuming heq : a = b) (assuming hle : Z.le c a) : Z.le c b := by
+  cases heq
+  case refl
+    exact hle

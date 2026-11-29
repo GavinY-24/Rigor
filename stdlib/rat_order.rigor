@@ -1,0 +1,10 @@
+module Rigor.RatOrder
+import Rigor.NatOrder
+
+theorem rat_abs_add_triangle (given x y : Rat) : Rat.le (Rat.abs (Rat.add x y)) (Rat.add (Rat.abs x) (Rat.abs y)) := by
+  have hzbase : Z.le (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.abs (Z.mul y.num (Z.ofNat x.den)))) := z_abs_add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den))
+  have ha : Z.abs (Z.mul x.num (Z.ofNat y.den)) = Z.mul (Z.abs x.num) (Z.ofNat y.den) := z_abs_mul_ofNat x.num y.den
+  have hb : Z.abs (Z.mul y.num (Z.ofNat x.den)) = Z.mul (Z.abs y.num) (Z.ofNat x.den) := z_abs_mul_ofNat y.num x.den
+  have hsum : Z.add (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.abs (Z.mul y.num (Z.ofNat x.den))) = Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den)) := z_add_congr (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.abs (Z.mul y.num (Z.ofNat x.den))) (Z.mul (Z.abs y.num) (Z.ofNat x.den)) ha hb
+  have hunscaled : Z.le (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) := z_le_eq_congr_right (Z.add (Z.abs (Z.mul x.num (Z.ofNat y.den))) (Z.abs (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) hsum hzbase
+  exact z_le_mul_ofNat_right (Z.abs (Z.add (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)))) (Z.add (Z.mul (Z.abs x.num) (Z.ofNat y.den)) (Z.mul (Z.abs y.num) (Z.ofNat x.den))) (x.den * y.den) hunscaled
