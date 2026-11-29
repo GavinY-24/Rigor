@@ -492,3 +492,9 @@ theorem nat_le_add_right_explicit (given a b : Nat) : Nat.le b (a + b) := by
   have h : Nat.le b (b + a) := Nat.le_add_right b a
   have hc : b + a = a + b := Nat.add_comm b a
   exact nat_le_eq_congr_right (b + a) (a + b) b hc h
+
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+
+theorem nat_succ_neq_zero (given n : Nat) : Nat.succ n = 0 -> False := by
+  intro h
+  exact Eq.rec.{1,0} Nat 0 (fun (m : Nat) (hh : 0 = m) => nat_is_zero m) True.intro (Nat.succ n) (Eq.symm Nat (Nat.succ n) 0 h)

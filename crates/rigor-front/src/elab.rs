@@ -545,6 +545,14 @@ impl Elab {
         // zero first — the old precondition — meant multi-parameter
         // constants like Prod.{u,v} only ever got their first universe
         // inferred, one application node at a time.)
+        // Any nonzero level means the producer explicitly instantiated this
+        // constant. In particular, an explicit trailing zero such as the
+        // elimination universe in `Eq.rec.{1,0}` is meaningful and must not
+        // be treated as an inference hole. Fully-defaulted constants still
+        // get the convenience inference below.
+        if levels.iter().any(|l| !matches!(l, Level::Zero)) {
+            return e;
+        }
         let mut new_levels = levels.clone();
         let mut param_i = 0usize;
         for arg in &args {
