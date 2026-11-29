@@ -656,3 +656,29 @@ theorem nat_le_antisymm (given a b : Nat) : Nat.le a b -> Nat.le b a -> a = b :=
   have hcongr : Nat.sub b a + a = 0 + a := congrArg Nat Nat (fun (t : Nat) => t + a) (Nat.sub b a) 0 hz
   have ha : a = Nat.sub b a + a := Eq.symm Nat (Nat.sub b a + a) (0 + a) hcongr
   exact Eq.trans Nat a (Nat.sub b a + a) b ha hadd
+
+theorem nat_add_eq_congr (given a b c d : Nat) : a = b -> c = d -> a + c = b + d := by
+  intro h1
+  intro h2
+  have hleft : a + c = b + c := congrArg Nat Nat (fun (t : Nat) => t + c) a b h1
+  have hright : b + c = b + d := congrArg Nat Nat (fun (t : Nat) => b + t) c d h2
+  exact Eq.trans Nat (a + c) (b + c) (b + d) hleft hright
+
+theorem z_add_eqv_congr (given x1 x2 y1 y2 : Z) : Z.eqv x1 x2 -> Z.eqv y1 y2 -> Z.eqv (Z.add x1 y1) (Z.add x2 y2) := by
+  cases x1
+  case mk
+    cases x2
+    case mk
+      cases y1
+      case mk
+        cases y2
+        case mk
+          intro h1
+          intro h2
+          have hsum : (pos + neg'1) + (pos'2 + neg'3) = (pos'1 + neg) + (pos'3 + neg'2) := nat_add_eq_congr (pos + neg'1) (pos'1 + neg) (pos'2 + neg'3) (pos'3 + neg'2) h1 h2
+          have hleft : (pos + pos'2) + (neg'1 + neg'3) = (pos + neg'1) + (pos'2 + neg'3) := by
+            solve poly
+          have hright : (pos'1 + neg) + (pos'3 + neg'2) = (pos'1 + pos'3) + (neg + neg'2) := by
+            solve poly
+          have hchain1 : (pos + pos'2) + (neg'1 + neg'3) = (pos'1 + neg) + (pos'3 + neg'2) := Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos + neg'1) + (pos'2 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) hleft hsum
+          exact Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) ((pos'1 + pos'3) + (neg + neg'2)) hchain1 hright
