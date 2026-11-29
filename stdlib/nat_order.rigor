@@ -516,3 +516,28 @@ theorem nat_pos_of_mul_pos (given k z : Nat) : Nat.le 1 k -> Nat.le 1 (k * z) ->
     intro hk
     intro hp
     exact Nat.le_add_right 1 n
+
+theorem nat_add_one_right (given a : Nat) : a + 1 = Nat.succ a := by
+  calc
+    a + 1 = Nat.succ (a + 0) := Nat.add_succ a 0
+    _ = Nat.succ a := congrArg Nat Nat Nat.succ (a + 0) a (Nat.add_zero a)
+
+theorem nat_sub_pos_of_le_succ (given a b : Nat) : Nat.le (Nat.succ a) b -> Nat.le 1 (Nat.sub b a) := by
+  intro h
+  have hw : Exists Nat (fun (w : Nat) => b = Nat.succ a + w) := Nat.le_exists (Nat.succ a) b h
+  cases hw
+  case intro
+    have hsub : Nat.sub b a = Nat.sub (Nat.succ a + w) a := congrArg Nat Nat (fun (t : Nat) => Nat.sub t a) b (Nat.succ a + w) h'1
+    have ha1 : a + 1 = Nat.succ a := nat_add_one_right a
+    have hsucca : Nat.succ a = a + 1 := Eq.symm Nat (a + 1) (Nat.succ a) ha1
+    have hs0 : Nat.succ a + w = (a + 1) + w := congrArg Nat Nat (fun (t : Nat) => t + w) (Nat.succ a) (a + 1) hsucca
+    have hs1 : (a + 1) + w = (1 + w) + a := by
+      solve poly
+    have hsum : Nat.succ a + w = (1 + w) + a := Eq.trans Nat (Nat.succ a + w) ((a + 1) + w) ((1 + w) + a) hs0 hs1
+    have hsub2 : Nat.sub (Nat.succ a + w) a = Nat.sub ((1 + w) + a) a := congrArg Nat Nat (fun (t : Nat) => Nat.sub t a) (Nat.succ a + w) ((1 + w) + a) hsum
+    have hcancel : Nat.sub ((1 + w) + a) a = 1 + w := nat_sub_add_cancel (1 + w) a
+    have hleft : Nat.sub b a = Nat.sub ((1 + w) + a) a := Eq.trans Nat (Nat.sub b a) (Nat.sub (Nat.succ a + w) a) (Nat.sub ((1 + w) + a) a) hsub hsub2
+    have hall : Nat.sub b a = 1 + w := Eq.trans Nat (Nat.sub b a) (Nat.sub ((1 + w) + a) a) (1 + w) hleft hcancel
+    have hpos : Nat.le 1 (1 + w) := Nat.le_add_right 1 w
+    have hallr : 1 + w = Nat.sub b a := Eq.symm Nat (Nat.sub b a) (1 + w) hall
+    exact nat_le_eq_congr_right (1 + w) (Nat.sub b a) 1 hallr hpos
