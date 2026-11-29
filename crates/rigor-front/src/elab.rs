@@ -60,6 +60,25 @@ fn is_inferred_level_hole(l: &Level) -> bool {
     matches!(l, Level::Param(u32::MAX))
 }
 
+
+fn fill_inferred_level_holes(e: &NExpr) -> NExpr {
+    match e {
+        NExpr::Const(n, levels) => NExpr::Const(
+            n.clone(),
+            levels
+                .iter()
+                .map(|l| if is_inferred_level_hole(l) { Level::Zero } else { l.clone() })
+                .collect(),
+        ),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(fill_inferred_level_holes(d)), Box::new(fill_inferred_level_holes(c))),
+        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Box::new(fill_inferred_level_holes(d)), Box::new(fill_inferred_level_holes(b))),
+        NExpr::App(f, a) => NExpr::app(fill_inferred_level_holes(f), fill_inferred_level_holes(a)),
+        NExpr::Let(n, t, v, b) => NExpr::Let(n.clone(), Box::new(fill_inferred_level_holes(t)), Box::new(fill_inferred_level_holes(v)), Box::new(fill_inferred_level_holes(b))),
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(fill_inferred_level_holes(x))),
+        _ => e.clone(),
+    }
+}
+
 fn fresh(base: &str, avoid: &HashSet<String>) -> String {
     if !avoid.contains(base) {
         return base.to_string();
@@ -486,7 +505,8 @@ impl Elab {
 
     pub fn lower_in(&mut self, ctx: &[CtxLocal], e: &NExpr) -> EResult<ExprId> {
         let mut scope: Vec<String> = ctx.iter().map(|l| l.name.clone()).collect();
-        lower(&mut self.kernel.arena, &mut self.kernel.names, &mut scope, e).map_err(|err| err.0)
+        let e = fill_inferred_level_holes(e);
+        lower(&mut self.kernel.arena, &mut self.kernel.names, &mut scope, &e).map_err(|err| err.0)
     }
 
     pub fn kernel_ctx(&mut self, ctx: &[CtxLocal]) -> Context {
