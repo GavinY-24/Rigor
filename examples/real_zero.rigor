@@ -32,3 +32,6 @@ theorem real_negseq_valid_example (given x : Real) (given n : Nat) : Rat.valid (
 
 theorem real_negseq_cauchy_example (given x : Real) : Real.isCauchy (Real.negSeq x) := by
   exact Real.negSeq_cauchy x
+
+theorem real_neg_bundled_example (given x : Real) : Real.isCauchy (Real.neg x).seq := by
+  exact (Real.neg x).cauchy
