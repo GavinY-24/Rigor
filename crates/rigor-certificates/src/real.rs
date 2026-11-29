@@ -961,18 +961,21 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
             && rargs[0] == rargs[1]
         {
             let x = rargs[0].clone();
-            let xnum = NExpr::Proj("Rat".to_string(), 0, Box::new(x));
-            let pexpr = zpos(xnum.clone());
-            let qexpr = znegpart(xnum);
-            if let (Ok(pv), Ok(qv)) = (enc.nat(&pexpr), enc.nat(&qexpr)) {
-                if let Ok(proof) = nat_square_ineq_proof(
-                    &small_poly,
-                    &large_poly,
-                    &pv,
-                    &qv,
-                    &enc.vars,
-                ) {
-                    return Ok(wrap_rat_atoms(proof, &enc));
+            // Use the same numerator encoding as the already-encoded square.
+            // In particular `Rat.neg` swaps the positive/negative raw-pair
+            // components; projecting the uninterpreted surface term would
+            // produce different opaque atoms and miss the square fragment.
+            if let Ok(xq) = enc.rat(&x) {
+                if !xq.num.too_large {
+                    if let Ok(proof) = nat_square_ineq_proof(
+                        &small_poly,
+                        &large_poly,
+                        &xq.num.pos,
+                        &xq.num.neg,
+                        &enc.vars,
+                    ) {
+                        return Ok(wrap_rat_atoms(proof, &enc));
+                    }
                 }
             }
         }
