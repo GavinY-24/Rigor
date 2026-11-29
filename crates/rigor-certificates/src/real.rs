@@ -6,7 +6,7 @@
 //! kernel-checked; it is the substrate later ring, order, and completeness
 //! developments build on, not an axiomatization.
 
-use crate::poly::{normalize, poly_to_nexpr, NormalForm, PolyExpr};
+use crate::poly::{normalize_limited, poly_to_nexpr, NormalForm, PolyExpr};
 use rigor_kernel::*;
 use rigor_spec::{BigInt, BigUint};
 
@@ -785,8 +785,11 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
         }
     }
 
-    let small_nf = normalize(&small_poly);
-    let large_nf = normalize(&large_poly);
+    const ORDER_NORMAL_FORM_LIMIT: usize = 2_000;
+    let small_nf = normalize_limited(&small_poly, ORDER_NORMAL_FORM_LIMIT)
+        .map_err(|e| format!("solve rat: {e}"))?;
+    let large_nf = normalize_limited(&large_poly, ORDER_NORMAL_FORM_LIMIT)
+        .map_err(|e| format!("solve rat: {e}"))?;
     let mut remainder = NormalForm::new();
     for (mon, large_coeff) in &large_nf {
         let small_coeff = small_nf.get(mon).cloned().unwrap_or_else(BigUint::zero);

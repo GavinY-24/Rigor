@@ -281,6 +281,32 @@ theorem cross_too_large (given x : Z) : Rat.eqv (Rat.mk {factor} 1) Rat.one := b
 }
 
 #[test]
+fn symbolic_order_normal_form_is_bounded() {
+    let binders = (0..24)
+        .map(|i| format!("(given x{i} : Nat)"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut factor = "(x0 + x1)".to_string();
+    for i in (2..24).step_by(2) {
+        factor = format!("({factor} * (x{i} + x{}))", i + 1);
+    }
+    let src = format!(
+        "module Demo
+theorem normal_form_blowup {binders} : Rat.le (Rat.ofNat {factor}) (Rat.ofNat ({factor} + 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("exponential polynomial normal form unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("polynomial normal form exceeds expansion limit"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
 fn integer_product_chain_scaling() {
     let mut factor = "x".to_string();
     for _ in 1..24 {

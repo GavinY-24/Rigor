@@ -40,6 +40,79 @@ pub type Monomial = Vec<usize>;
 /// Normal form: monomial -> coefficient (nonzero), plus implicit constant monomial [].
 pub type NormalForm = BTreeMap<Monomial, BigUint>;
 
+const NORMAL_FORM_LIMIT_ERROR: &str = "polynomial normal form exceeds expansion limit";
+
+fn insert_monomial(m: &mut NormalForm, mono: Vec<usize>, coeff: BigUint, limit: usize) -> Result<(), String> {
+    let entry = m.entry(mono).or_insert_with(BigUint::zero);
+    *entry = entry.add(&coeff);
+    if m.len() > limit {
+        return Err(NORMAL_FORM_LIMIT_ERROR.into());
+    }
+    Ok(())
+}
+
+fn multiply_normal_forms(na: &NormalForm, nb: &NormalForm, limit: usize) -> Result<NormalForm, String> {
+    if na.len().saturating_mul(nb.len()) > limit {
+        return Err(NORMAL_FORM_LIMIT_ERROR.into());
+    }
+    let mut m: NormalForm = BTreeMap::new();
+    for (ma, ca) in na {
+        for (mb, cb) in nb {
+            let mut mono = ma.clone();
+            mono.extend(mb.iter().copied());
+            mono.sort();
+            insert_monomial(&mut m, mono, ca.mul(cb), limit)?;
+        }
+    }
+    m.retain(|_, c| !c.is_zero());
+    Ok(m)
+}
+
+pub fn normalize_limited(e: &PolyExpr, limit: usize) -> Result<NormalForm, String> {
+    match e {
+        PolyExpr::Var(i) => {
+            let mut m = BTreeMap::new();
+            m.insert(vec![*i], BigUint::one());
+            Ok(m)
+        }
+        PolyExpr::Const(c) => {
+            let mut m = BTreeMap::new();
+            if !c.is_zero() {
+                m.insert(vec![], c.clone());
+            }
+            Ok(m)
+        }
+        PolyExpr::Add(a, b) => {
+            let mut m = normalize_limited(a, limit)?;
+            for (mono, coeff) in normalize_limited(b, limit)? {
+                insert_monomial(&mut m, mono, coeff, limit)?;
+            }
+            m.retain(|_, c| !c.is_zero());
+            if m.len() > limit {
+                return Err(NORMAL_FORM_LIMIT_ERROR.into());
+            }
+            Ok(m)
+        }
+        PolyExpr::Mul(a, b) => {
+            let na = normalize_limited(a, limit)?;
+            let nb = normalize_limited(b, limit)?;
+            multiply_normal_forms(&na, &nb, limit)
+        }
+        PolyExpr::Pow(base, exp) => {
+            let mut result = {
+                let mut m = BTreeMap::new();
+                m.insert(vec![], BigUint::one());
+                m
+            };
+            let nb = normalize_limited(base, limit)?;
+            for _ in 0..*exp {
+                result = multiply_normal_forms(&result, &nb, limit)?;
+            }
+            Ok(result)
+        }
+    }
+}
+
 pub fn normalize(e: &PolyExpr) -> NormalForm {
     match e {
         PolyExpr::Var(i) => {
