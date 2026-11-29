@@ -298,3 +298,17 @@ theorem z_le_eq_congr_right (given a b c : Z) (assuming heq : a = b) (assuming h
   cases heq
   case refl
     exact hle
+
+theorem nat_add4_pair_swap (given a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) := by
+  solve poly
+
+theorem z_add_le_add (given a b c d : Z) : Z.le a b -> Z.le c d -> Z.le (Z.add a c) (Z.add b d) := by
+  intro h1
+  intro h2
+  have hn1 : Nat.le (a.pos + b.neg) (b.pos + a.neg) := h1
+  have hn2 : Nat.le (c.pos + d.neg) (d.pos + c.neg) := h2
+  have hadd : Nat.le ((a.pos + b.neg) + (c.pos + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) := Nat.add_le_add (a.pos + b.neg) (b.pos + a.neg) (c.pos + d.neg) (d.pos + c.neg) hn1 hn2
+  have hl : (a.pos + b.neg) + (c.pos + d.neg) = (a.pos + c.pos) + (b.neg + d.neg) := nat_add4_pair_swap a.pos b.neg c.pos d.neg
+  have hr : (b.pos + a.neg) + (d.pos + c.neg) = (b.pos + d.pos) + (a.neg + c.neg) := nat_add4_pair_swap b.pos a.neg d.pos c.neg
+  have hstep : Nat.le ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) := nat_le_eq_congr_left ((a.pos + b.neg) + (c.pos + d.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) hl hadd
+  exact nat_le_eq_congr_right ((b.pos + a.neg) + (d.pos + c.neg)) ((b.pos + d.pos) + (a.neg + c.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) hr hstep
