@@ -100,18 +100,7 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
             .unwrap_or_default()
     }
     fn imports_of(src: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        for line in src.lines() {
-            if let Some(rest) = line.trim().strip_prefix("import ") {
-                for dep in rest.split(',') {
-                    let dep = dep.trim();
-                    if !dep.is_empty() {
-                        out.push(dep.to_string());
-                    }
-                }
-            }
-        }
-        out
+        module_imports(src)
     }
     let mut by_module: std::collections::HashMap<String, &str> = Default::default();
     for (_, src) in sources {
@@ -151,10 +140,19 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
 }
 
 
+fn module_of(src: &str) -> String {
+    src.lines()
+        .map(|l| l.trim())
+        .find_map(|l| l.strip_prefix("module "))
+        .map(|m| m.trim().to_string())
+        .unwrap_or_default()
+}
+
 fn module_imports(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in src.lines() {
-        if let Some(rest) = line.trim().strip_prefix("import ") {
+        let code = line.split_once("--").map(|(code, _)| code).unwrap_or(line).trim();
+        if let Some(rest) = code.strip_prefix("import ") {
             for dep in rest.split(',') {
                 let dep = dep.trim();
                 if !dep.is_empty() {
@@ -177,13 +175,27 @@ fn snake_component(s: &str) -> String {
     out
 }
 
-fn find_stdlib_module(module: &str) -> Option<std::path::PathBuf> {
+fn module_file_matches(path: &std::path::Path, module: &str) -> bool {
+    std::fs::read_to_string(path).map(|src| module_of(&src) == module).unwrap_or(false)
+}
+
+fn find_stdlib_module(module: &str, importer: &str) -> Option<std::path::PathBuf> {
     let leaf = module.rsplit('.').next().unwrap_or(module);
     let file = format!("{}.rigor", snake_component(leaf));
-    let cwd = std::env::current_dir().ok()?;
-    for base in cwd.ancestors() {
+    let mut roots = Vec::new();
+    if importer != "-" {
+        let ipath = std::path::Path::new(importer);
+        if let Some(parent) = ipath.parent() {
+            roots.extend(parent.ancestors().map(|p| p.to_path_buf()));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.extend(cwd.ancestors().map(|p| p.to_path_buf()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for base in roots {
         for candidate in [base.join("stdlib").join(&file), base.join(&file)] {
-            if candidate.is_file() {
+            if seen.insert(candidate.clone()) && candidate.is_file() && module_file_matches(&candidate, module) {
                 return Some(candidate);
             }
         }
@@ -192,27 +204,20 @@ fn find_stdlib_module(module: &str) -> Option<std::path::PathBuf> {
 }
 
 fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, String> {
-    let mut sources: Vec<(String, String)> = Vec::new();
-    let mut loaded_modules: std::collections::HashSet<String> = Default::default();
-    fn module_of(src: &str) -> String {
-        src.lines()
-            .map(|l| l.trim())
-            .find_map(|l| l.strip_prefix("module "))
-            .map(|m| m.trim().to_string())
-            .unwrap_or_default()
-    }
+    let mut queue: std::collections::VecDeque<(String, String)> = Default::default();
     let mut supplied_modules: std::collections::HashSet<String> = Default::default();
     for f in paths {
-        if let Ok(src) = read_text(f) {
-            let name = module_of(&src);
-            if !name.is_empty() {
-                supplied_modules.insert(name);
-            }
+        let src = read_text(f)?;
+        let name = module_of(&src);
+        if !name.is_empty() {
+            supplied_modules.insert(name);
         }
+        queue.push_back((f.clone(), src));
     }
-    let mut stack: Vec<String> = paths.to_vec();
-    while let Some(f) = stack.pop() {
-        let src = read_text(&f)?;
+
+    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut loaded_modules: std::collections::HashSet<String> = Default::default();
+    while let Some((f, src)) = queue.pop_front() {
         let name = module_of(&src);
         if !name.is_empty() && loaded_modules.contains(&name) {
             continue;
@@ -224,8 +229,11 @@ fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, 
             if loaded_modules.contains(&dep) || supplied_modules.contains(&dep) {
                 continue;
             }
-            if let Some(path) = find_stdlib_module(&dep) {
-                stack.push(path.to_string_lossy().into_owned());
+            if let Some(path) = find_stdlib_module(&dep, &f) {
+                let dep_path = path.to_string_lossy().into_owned();
+                let dep_src = read_text(&dep_path)?;
+                supplied_modules.insert(dep.clone());
+                queue.push_back((dep_path, dep_src));
             } else {
                 return Err(format!("import '{dep}' in {f} was not provided and no matching stdlib module was found"));
             }

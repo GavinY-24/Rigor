@@ -127,3 +127,43 @@ fn rat_order_library_builds_and_verifies_independently() {
     assert_eq!(out.status.code(), Some(0), "independent checker failed: {}", String::from_utf8_lossy(&out.stdout));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn import_resolution_handles_stdio_order_comments_and_checkout_paths() {
+    let dir = workdir("imports");
+    let bundle = dir.join("pipe.rigorb");
+    let mut child = rigor()
+        .args(["build", "-", "-o", bundle.to_str().unwrap()])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    child.stdin.as_mut().unwrap().write_all(b"module Demo.Pipe\n\ntheorem t : True := by\n  trivial\n").unwrap();
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "stdin build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(fs::metadata(&bundle).unwrap().len() > 0);
+
+    let checkout = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let tri = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/rat_triangle.rigor");
+    let shadow = dir.join("rat_order.rigor");
+    fs::write(&shadow, "module Not.RatOrder\n\ntheorem wrong : True := by\n  trivial\n").unwrap();
+    let out = rigor()
+        .args(["build", tri, "-o", dir.join("tri.rigorb").to_str().unwrap()])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "checkout import failed outside repo: {}", String::from_utf8_lossy(&out.stderr));
+
+    let commented = dir.join("ratcomment.rigor");
+    let mut src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/rat_order.rigor")).unwrap();
+    src = src.replace("import Rigor.NatOrder", "import Rigor.NatOrder -- dependency");
+    fs::write(&commented, src).unwrap();
+    let out = rigor()
+        .args(["build", commented.to_str().unwrap(), "-o", dir.join("commented.rigorb").to_str().unwrap()])
+        .current_dir(checkout)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "commented import failed: {}", String::from_utf8_lossy(&out.stderr));
+    let _ = fs::remove_dir_all(&dir);
+}
