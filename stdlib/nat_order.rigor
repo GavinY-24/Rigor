@@ -1,0 +1,98 @@
+module Rigor.NatOrder
+
+theorem nat_sub_succ_succ (given x b : Nat) : Nat.sub (Nat.succ x) (Nat.succ b) = Nat.sub x b := by
+  induction b
+  case zero
+    trivial
+  case succ
+    exact congrArg Nat Nat Nat.pred (Nat.sub (Nat.succ x) (Nat.succ n)) (Nat.sub x n) ih_n
+
+theorem nat_sub_add_cancel (given k b : Nat) : Nat.sub (k + b) b = k := by
+  induction b
+  case zero
+    exact Nat.add_zero k
+  case succ
+    calc
+      Nat.sub (k + Nat.succ n) (Nat.succ n) = Nat.sub (Nat.succ (k + n)) (Nat.succ n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (Nat.succ n)) (k + Nat.succ n) (Nat.succ (k + n)) (Nat.add_succ k n)
+      _ = Nat.sub (k + n) n := nat_sub_succ_succ (k + n) n
+      _ = k := ih_n
+
+theorem nat_sub_add_of_le (given a b : Nat) (assuming hab : Nat.le b a) : Nat.sub a b + b = a := by
+  have hw : Exists Nat (fun (k : Nat) => a = b + k) := Nat.le_exists b a hab
+  cases hw
+  case intro
+    calc
+      Nat.sub a b + b = Nat.sub (b + w) b + b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b + b) a (b + w) h
+      _ = Nat.sub (w + b) b + b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b + b) (b + w) (w + b) (Nat.add_comm b w)
+      _ = w + b := congrArg Nat Nat (fun (t : Nat) => t + b) (Nat.sub (w + b) b) w (nat_sub_add_cancel w b)
+      _ = b + w := Nat.add_comm w b
+      _ = a := Eq.symm Nat a (b + w) h
+
+theorem nat_sub_self (given a : Nat) : Nat.sub a a = 0 := by
+  induction a
+  case zero
+    trivial
+  case succ
+    calc
+      Nat.sub (Nat.succ n) (Nat.succ n) = Nat.sub n n := nat_sub_succ_succ n n
+      _ = 0 := ih_n
+
+theorem nat_sub_add_zero (given a k : Nat) : Nat.sub a (a + k) = 0 := by
+  induction k
+  case zero
+    calc
+      Nat.sub a (a + 0) = Nat.sub a a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (a + 0) a (Nat.add_zero a)
+      _ = 0 := nat_sub_self a
+  case succ
+    calc
+      Nat.sub a (a + Nat.succ n) = Nat.sub a (Nat.succ (a + n)) := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (a + Nat.succ n) (Nat.succ (a + n)) (Nat.add_succ a n)
+      _ = Nat.pred (Nat.sub a (a + n)) := Eq.refl Nat (Nat.sub a (Nat.succ (a + n)))
+      _ = Nat.pred 0 := congrArg Nat Nat Nat.pred (Nat.sub a (a + n)) 0 ih_n
+      _ = 0 := Eq.refl Nat 0
+
+theorem nat_sub_eq_zero_of_le (given a b : Nat) (assuming hab : Nat.le a b) : Nat.sub a b = 0 := by
+  have hw : Exists Nat (fun (k : Nat) => b = a + k) := Nat.le_exists a b hab
+  cases hw
+  case intro
+    calc
+      Nat.sub a b = Nat.sub a (a + w) := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) b (a + w) h
+      _ = 0 := nat_sub_add_zero a w
+
+theorem nat_le_of_eq (given a b : Nat) (assuming h : a = b) : Nat.le a b := by
+  cases h
+  case refl
+    exact Nat.le.refl a
+
+theorem nat_le_sub_add (given a b : Nat) : Nat.le a (Nat.sub a b + b) := by
+  have ht : Or (Nat.le b a) (Nat.le a b) := Nat.le_total b a
+  cases ht
+  case inl
+    have heq : Nat.sub a b + b = a := nat_sub_add_of_le a b h
+    have heq2 : a = Nat.sub a b + b := Eq.symm Nat (Nat.sub a b + b) a heq
+    exact nat_le_of_eq a (Nat.sub a b + b) heq2
+  case inr
+    have hz : Nat.sub a b = 0 := nat_sub_eq_zero_of_le a b h
+    have hs : Nat.sub a b + b = b := congrArg Nat Nat (fun (t : Nat) => t + b) (Nat.sub a b) 0 hz
+    have hb : Nat.le b (Nat.sub a b + b) := nat_le_of_eq b (Nat.sub a b + b) (Eq.symm Nat (Nat.sub a b + b) b hs)
+    exact Nat.le_trans a b (Nat.sub a b + b) h hb
+
+theorem nat_sub_le_add_sub (given a b c : Nat) : Nat.le (Nat.sub a c) (Nat.sub a b + Nat.sub b c) := by
+  have ht : Or (Nat.le c a) (Nat.le a c) := Nat.le_total c a
+  cases ht
+  case inl
+    have hsum1 : Nat.le a (Nat.sub a b + b) := nat_le_sub_add a b
+    have hsum2 : Nat.le b (Nat.sub b c + c) := nat_le_sub_add b c
+    have hstep : Nat.le (Nat.sub a b + b) (Nat.sub a b + (Nat.sub b c + c)) := Nat.add_le_add (Nat.sub a b) (Nat.sub a b) b (Nat.sub b c + c) (Nat.le.refl (Nat.sub a b)) hsum2
+    have ha : Nat.le a (Nat.sub a b + (Nat.sub b c + c)) := Nat.le_trans a (Nat.sub a b + b) (Nat.sub a b + (Nat.sub b c + c)) hsum1 hstep
+    have hca : Nat.sub a c + c = a := nat_sub_add_of_le a c h
+    have hca_le : Nat.le (Nat.sub a c + c) a := nat_le_of_eq (Nat.sub a c + c) a hca
+    have hpre : Nat.le (Nat.sub a c + c) (Nat.sub a b + (Nat.sub b c + c)) := Nat.le_trans (Nat.sub a c + c) a (Nat.sub a b + (Nat.sub b c + c)) hca_le ha
+    have hreq : Nat.sub a b + (Nat.sub b c + c) = (Nat.sub a b + Nat.sub b c) + c := Eq.symm Nat ((Nat.sub a b + Nat.sub b c) + c) (Nat.sub a b + (Nat.sub b c + c)) (Nat.add_assoc (Nat.sub a b) (Nat.sub b c) c)
+    have hreqle : Nat.le (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) := nat_le_of_eq (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) hreq
+    have hcancelinput : Nat.le (Nat.sub a c + c) ((Nat.sub a b + Nat.sub b c) + c) := Nat.le_trans (Nat.sub a c + c) (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) hpre hreqle
+    exact Nat.add_le_cancel_right (Nat.sub a c) (Nat.sub a b + Nat.sub b c) c hcancelinput
+  case inr
+    have hz : Nat.sub a c = 0 := nat_sub_eq_zero_of_le a c h
+    have hzle : Nat.le (Nat.sub a c) 0 := nat_le_of_eq (Nat.sub a c) 0 hz
+    have hzpos : Nat.le 0 (Nat.sub a b + Nat.sub b c) := Nat.zero_le (Nat.sub a b + Nat.sub b c)
+    exact Nat.le_trans (Nat.sub a c) 0 (Nat.sub a b + Nat.sub b c) hzle hzpos
