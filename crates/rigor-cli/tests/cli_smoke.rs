@@ -108,3 +108,23 @@ fn nat_order_library_builds_and_verifies_independently() {
     assert_eq!(out.status.code(), Some(0), "independent checker failed: {}", String::from_utf8_lossy(&out.stdout));
     let _ = fs::remove_dir_all(&dir);
 }
+
+
+#[test]
+fn rat_order_library_builds_and_verifies_independently() {
+    let dir = workdir("rat-order");
+    let bundle = dir.join("rat_order.rigorb");
+    let nat = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/nat_order.rigor");
+    let rat = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/rat_order.rigor");
+    let out = rigor()
+        .args(["build", nat, rat, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
+    let out = rigor().args(["verify", bundle.to_str().unwrap()]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "verify failed: {}", String::from_utf8_lossy(&out.stdout));
+    let checker = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ref_checker/rigor_check.py");
+    let out = Command::new("python3").args([checker, bundle.to_str().unwrap()]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "independent checker failed: {}", String::from_utf8_lossy(&out.stdout));
+    let _ = fs::remove_dir_all(&dir);
+}
