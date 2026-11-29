@@ -331,3 +331,27 @@ theorem z_le_trans (given a b c : Z) : Z.le a b -> Z.le b c -> Z.le a c := by
   have hn1 : Nat.le (a.pos + b.neg) (b.pos + a.neg) := h1
   have hn2 : Nat.le (b.pos + c.neg) (c.pos + b.neg) := h2
   exact nat_le_trans_add_cancel_core a.pos a.neg b.pos b.neg c.pos c.neg hn1 hn2
+
+theorem nat_zle_succ_self_core (given pa na : Nat) : Nat.le (pa + (na + 0)) ((pa + 1) + na) := by
+  have hbase : Nat.le (pa + na) ((pa + na) + 1) := Nat.le_add_right (pa + na) 1
+  have hl : pa + na = pa + (na + 0) := by
+    solve poly
+  have hr : (pa + na) + 1 = (pa + 1) + na := by
+    solve poly
+  have h1 : Nat.le (pa + (na + 0)) ((pa + na) + 1) := nat_le_eq_congr_left (pa + na) (pa + (na + 0)) ((pa + na) + 1) hl hbase
+  exact nat_le_eq_congr_right ((pa + na) + 1) ((pa + 1) + na) (pa + (na + 0)) hr h1
+
+theorem z_le_succ_self (given x : Z) : Z.le x (Z.add x Z.one) := by
+  exact nat_zle_succ_self_core x.pos x.neg
+
+theorem z_lt_implies_le (given x y : Z) : Z.lt x y -> Z.le x y := by
+  intro h
+  have hs : Z.le x (Z.add x Z.one) := z_le_succ_self x
+  exact z_le_trans x (Z.add x Z.one) y hs h
+
+theorem z_lt_trans (given x y z : Z) : Z.lt x y -> Z.lt y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  have h1le : Z.le x y := z_lt_implies_le x y h1
+  have hsucc : Z.le (Z.add x Z.one) (Z.add y Z.one) := z_add_le_add x y Z.one Z.one h1le (Z.le_refl Z.one)
+  exact z_le_trans (Z.add x Z.one) (Z.add y Z.one) z hsucc h2
