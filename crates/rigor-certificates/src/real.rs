@@ -60,9 +60,26 @@ fn pk(n: u64) -> PolyExpr {
     PolyExpr::konst(n)
 }
 fn padd(a: PolyExpr, b: PolyExpr) -> PolyExpr {
+    // Mirror reductions the kernel performs because Nat.add recurses on its
+    // first argument. Keeping these neutral applications symbolic needlessly
+    // inflates generated equality proofs.
+    if matches!(&a, PolyExpr::Const(n) if n.is_zero()) {
+        return b;
+    }
+    if let (PolyExpr::Const(x), PolyExpr::Const(y)) = (&a, &b) {
+        return PolyExpr::Const(x.add(y));
+    }
     PolyExpr::add(a, b)
 }
 fn pmul(a: PolyExpr, b: PolyExpr) -> PolyExpr {
+    // Nat.mul also recurses on its first argument, so literal-zero products
+    // disappear definitionally and closed products evaluate.
+    if matches!(&a, PolyExpr::Const(n) if n.is_zero()) {
+        return pk(0);
+    }
+    if let (PolyExpr::Const(x), PolyExpr::Const(y)) = (&a, &b) {
+        return PolyExpr::Const(x.mul(y));
+    }
     PolyExpr::mul(a, b)
 }
 fn nat_poly_proof(vars: &[String], lhs: PolyExpr, rhs: PolyExpr) -> Result<NExpr, String> {
@@ -995,6 +1012,10 @@ fn rat_square_nonneg_direct_proof(x: &NExpr) -> Result<NExpr, String> {
 /// coefficientwise-containment fragment by writing the large side as
 /// `small + nonnegative remainder` and using kernel-checked ring normalization.
 pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<NExpr, String> {
+    if !strict && lhs == rhs {
+        let cross = zmul(num(lhs.clone()), z_of_nat(den(lhs.clone())));
+        return Ok(apps(c("Z.le_refl"), &[cross]));
+    }
     let mut enc = RatEncode::default();
     let l = enc.rat(lhs)?;
     if l.num.too_large {
@@ -1321,6 +1342,22 @@ pub(crate) fn bootstrap_z(k: &mut Kernel) -> Result<(), String> {
             ),
         ),
     )?;
+    // Reflexivity of raw-pair integer order is definitionally reflexivity of
+    // the single Nat sum appearing on both sides.
+    add_thm(
+        k,
+        "Z.le_refl",
+        pi("x", z(), zle(v("x"), v("x"))),
+        lam(
+            "x",
+            z(),
+            apps(
+                c("Nat.le.refl"),
+                &[nat_add(zpos(v("x")), znegpart(v("x")))],
+            ),
+        ),
+    )?;
+
     add_def(
         k,
         "Z.lt",
