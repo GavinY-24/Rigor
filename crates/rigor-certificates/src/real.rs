@@ -6,7 +6,7 @@
 //! kernel-checked; it is the substrate later ring, order, and completeness
 //! developments build on, not an axiomatization.
 
-use crate::poly::PolyExpr;
+use crate::poly::{normalize, poly_to_nexpr, NormalForm, PolyExpr};
 use rigor_kernel::*;
 use rigor_spec::{BigInt, BigUint};
 
@@ -650,9 +650,77 @@ fn nat_le_closed_proof(small: BigUint, large: &BigUint) -> Result<NExpr, String>
     ))
 }
 
-/// Proof-producing decision procedure for closed rational `Rat.le`/`Rat.lt`
-/// goals. Symbolic ordered-field reasoning is separate; this procedure covers
-/// the important computational fragment without trusting an oracle.
+fn monomial_to_poly(mon: &[usize], coeff: &BigUint) -> PolyExpr {
+    let mut product: Option<PolyExpr> = None;
+    for var in mon {
+        product = Some(match product {
+            None => pv(*var),
+            Some(acc) => pmul(acc, pv(*var)),
+        });
+    }
+    match product {
+        None => PolyExpr::Const(coeff.clone()),
+        Some(p) if coeff.is_one() => p,
+        Some(p) => pmul(PolyExpr::Const(coeff.clone()), p),
+    }
+}
+
+fn normal_form_to_poly(nf: &NormalForm) -> PolyExpr {
+    let mut out: Option<PolyExpr> = None;
+    for (mon, coeff) in nf {
+        let term = monomial_to_poly(mon, coeff);
+        out = Some(match out {
+            None => term,
+            Some(acc) => padd(acc, term),
+        });
+    }
+    out.unwrap_or_else(|| pk(0))
+}
+
+fn nat_le_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
+    let motive = lam(
+        "__nle_m",
+        nat(),
+        lam(
+            "__nle_h",
+            eq1(nat(), a.clone(), v("__nle_m")),
+            nat_le(a.clone(), v("__nle_m")),
+        ),
+    );
+    apps(
+        cl("Eq.rec", vec![type1(), Level::Zero]),
+        &[
+            nat(),
+            a.clone(),
+            motive,
+            app(c("Nat.le.refl"), a),
+            b,
+            eq_proof,
+        ],
+    )
+}
+
+fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
+    for i in (0..enc.atoms.len()).rev() {
+        let atom = enc.atoms[i].clone();
+        if matches!(atom, NExpr::Var(_)) {
+            continue;
+        }
+        proof = NExpr::Let(
+            enc.vars[i].clone(),
+            Box::new(nat()),
+            Box::new(atom),
+            Box::new(proof),
+        );
+    }
+    proof
+}
+
+/// Proof-producing rational `Rat.le`/`Rat.lt` procedure. Closed comparisons
+/// are decided directly. For open comparisons, cross-multiplication reduces
+/// the goal to a Nat polynomial inequality; this proves the important
+/// coefficientwise-containment fragment by writing the large side as
+/// `small + nonnegative remainder` and using kernel-checked ring normalization.
 pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<NExpr, String> {
     let mut enc = RatEncode::default();
     let l = enc.rat(lhs)?;
@@ -660,18 +728,61 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
     if l.num.too_large || r.num.too_large {
         return Err("solve rat: raw product expansion is too large".into());
     }
-    if !enc.atoms.is_empty() {
-        return Err("closed rational order solver found non-closed terms".into());
-    }
     let (a, b) = qpoly_order_cross(l, r)?;
-    let mut small = poly_closed_value(&padd(a.pos.clone(), b.neg.clone()))
-        .ok_or("non-closed rational order left side")?;
-    let large = poly_closed_value(&padd(b.pos.clone(), a.neg.clone()))
-        .ok_or("non-closed rational order right side")?;
+    let mut small_poly = padd(a.pos.clone(), b.neg.clone());
+    let large_poly = padd(b.pos.clone(), a.neg.clone());
     if strict {
-        small = small.add(&BigUint::one());
+        small_poly = padd(small_poly, pk(1));
     }
-    nat_le_closed_proof(small, &large)
+
+    if enc.atoms.is_empty() {
+        if let (Some(small), Some(large)) = (
+            poly_closed_value(&small_poly),
+            poly_closed_value(&large_poly),
+        ) {
+            return nat_le_closed_proof(small, &large);
+        }
+    }
+
+    let small_nf = normalize(&small_poly);
+    let large_nf = normalize(&large_poly);
+    let mut remainder = NormalForm::new();
+    for (mon, large_coeff) in &large_nf {
+        let small_coeff = small_nf.get(mon).cloned().unwrap_or_else(BigUint::zero);
+        if small_coeff.cmp(large_coeff) == std::cmp::Ordering::Greater {
+            return Err(
+                "solve rat: inequality is outside the coefficientwise ordered-semiring fragment"
+                    .into(),
+            );
+        }
+        let diff = large_coeff.sub(&small_coeff);
+        if !diff.is_zero() {
+            remainder.insert(mon.clone(), diff);
+        }
+    }
+    for mon in small_nf.keys() {
+        if !large_nf.contains_key(mon) {
+            return Err(
+                "solve rat: inequality is outside the coefficientwise ordered-semiring fragment"
+                    .into(),
+            );
+        }
+    }
+
+    let rem_poly = normal_form_to_poly(&remainder);
+    let mid_poly = padd(small_poly.clone(), rem_poly.clone());
+    let eq_proof = crate::poly::poly_identity_proof(&mid_poly, &large_poly, &enc.vars)?;
+    let small_n = poly_to_nexpr(&small_poly, &enc.vars);
+    let rem_n = poly_to_nexpr(&rem_poly, &enc.vars);
+    let mid_n = poly_to_nexpr(&mid_poly, &enc.vars);
+    let large_n = poly_to_nexpr(&large_poly, &enc.vars);
+    let h_small_mid = apps(c("Nat.le_add_right"), &[small_n.clone(), rem_n]);
+    let h_mid_large = nat_le_of_eq(mid_n.clone(), large_n.clone(), eq_proof);
+    let proof = apps(
+        c("Nat.le_trans"),
+        &[small_n, mid_n, large_n, h_small_mid, h_mid_large],
+    );
+    Ok(wrap_rat_atoms(proof, &enc))
 }
 
 fn pi_positive_eps(body: NExpr) -> NExpr {

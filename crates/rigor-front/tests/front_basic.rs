@@ -237,6 +237,8 @@ theorem named_closed : Rat.lt half (Rat.ofNat 1) := by
   solve rat
 theorem named_eq : Rat.eqv (half + half) (Rat.ofNat 1) := by
   solve rat
+theorem open_le_add_one (given x : Rat) : Rat.le x (x + Rat.one) := by
+  solve rat
 theorem div_nonzero_setoid (given x : Rat) (assuming h : (Rat.eqv x Rat.zero) -> False) : Rat.eqv ((Rat.ofNat 1) / x) ((Rat.ofNat 1) / x) := by
   case denominator_nonzero
     exact h
