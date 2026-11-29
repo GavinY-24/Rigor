@@ -677,14 +677,55 @@ fn normal_form_to_poly(nf: &NormalForm) -> PolyExpr {
     out.unwrap_or_else(|| pk(0))
 }
 
+fn collect_nexpr_var_names(e: &NExpr, out: &mut std::collections::HashSet<String>) {
+    match e {
+        NExpr::Var(x) => {
+            out.insert(x.clone());
+        }
+        NExpr::Const(_, _) | NExpr::Sort(_) | NExpr::LitNat(_) | NExpr::LitStr(_) => {}
+        NExpr::Pi(x, _, a, b) | NExpr::Lam(x, _, a, b) => {
+            out.insert(x.clone());
+            collect_nexpr_var_names(a, out);
+            collect_nexpr_var_names(b, out);
+        }
+        NExpr::App(a, b) => {
+            collect_nexpr_var_names(a, out);
+            collect_nexpr_var_names(b, out);
+        }
+        NExpr::Let(x, t, val, b) => {
+            out.insert(x.clone());
+            collect_nexpr_var_names(t, out);
+            collect_nexpr_var_names(val, out);
+            collect_nexpr_var_names(b, out);
+        }
+        NExpr::Proj(_, _, a) => collect_nexpr_var_names(a, out),
+    }
+}
+
+fn fresh_nexpr_name(base: &str, used: &std::collections::HashSet<String>) -> String {
+    for i in 0usize.. {
+        let candidate = format!("{base}_{i}");
+        if !used.contains(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
 fn nat_le_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
+    let mut used = std::collections::HashSet::new();
+    collect_nexpr_var_names(&a, &mut used);
+    collect_nexpr_var_names(&b, &mut used);
+    collect_nexpr_var_names(&eq_proof, &mut used);
+    let m = fresh_nexpr_name("__nle_m", &used);
+    let h = fresh_nexpr_name("__nle_h", &used);
     let motive = lam(
-        "__nle_m",
+        &m,
         nat(),
         lam(
-            "__nle_h",
-            eq1(nat(), a.clone(), v("__nle_m")),
-            nat_le(a.clone(), v("__nle_m")),
+            &h,
+            eq1(nat(), a.clone(), v(&m)),
+            nat_le(a.clone(), v(&m)),
         ),
     );
     apps(
