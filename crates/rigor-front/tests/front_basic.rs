@@ -415,6 +415,47 @@ theorem zero_case : nat_is_zero 0 := by
     );
 }
 
+
+#[test]
+fn universe_inference_covers_full_application_spine() {
+    verify_ok(
+        r#"
+module Demo
+def pairtype : Type := Prod Nat Nat
+theorem tt : True := by
+  trivial
+"#,
+    );
+}
+
+#[test]
+fn explicit_zero_universe_is_not_overwritten() {
+    let err = match compile(
+        r#"
+module Demo
+def bad : Prop := Eq.{0} Nat Nat Nat
+"#,
+    ) {
+        Ok(_) => panic!("ill-typed explicit zero universe unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("type mismatch"), "unexpected error: {err}");
+}
+
+#[test]
+fn oversized_concrete_universe_is_a_diagnostic() {
+    let err = match compile(
+        r#"
+module Demo
+def bad : Type.{1000000} := Nat
+"#,
+    ) {
+        Ok(_) => panic!("oversized universe unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("exceeds the supported maximum"), "unexpected error: {err}");
+}
+
 #[test]
 fn sorry_is_rejected() {
     let res = compile(
