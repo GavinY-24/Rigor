@@ -338,6 +338,19 @@ theorem pow_reassociated (given x : Z) : Z.eqv {factor} {right} := by
 }
 
 #[test]
+fn in_can_be_used_as_an_argument_outside_let() {
+    verify_ok(
+        r#"
+module Demo
+def id_nat (given x : Nat) : Nat := x
+def use_in (given f : Nat -> Nat) (given in : Nat) : Nat := f in
+theorem use_in_ex : use_in id_nat 3 = 3 := by
+  trivial
+"#,
+    );
+}
+
+#[test]
 fn sorry_is_rejected() {
     let res = compile(
         r#"

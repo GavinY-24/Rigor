@@ -11,13 +11,14 @@ pub struct Parser {
     toks: Vec<Tok>,
     pos: usize,
     depth: usize, // parenthesis depth: newlines are skipped when > 0
+    let_init_depth: usize, // inside a let initializer, where `in` terminates the value
 }
 
 type PResult<T> = Result<T, String>;
 
 impl Parser {
     pub fn new(toks: Vec<Tok>) -> Self {
-        Parser { toks, pos: 0, depth: 0 }
+        Parser { toks, pos: 0, depth: 0, let_init_depth: 0 }
     }
 
     fn peek(&self) -> Option<&Tok> {
@@ -368,7 +369,10 @@ impl Parser {
                 None
             };
             self.expect(&Tok::Assign)?;
-            let val = self.parse_term()?;
+            self.let_init_depth += 1;
+            let val = self.parse_term();
+            self.let_init_depth -= 1;
+            let val = val?;
             if !self.at_ident("in") {
                 return Err("let expression needs 'in'".into());
             }
@@ -515,7 +519,7 @@ impl Parser {
         loop {
             self.skip_newlines_deep();
             match self.peek() {
-                Some(Tok::Ident(s)) if s == "in" => break,
+                Some(Tok::Ident(s)) if s == "in" && self.let_init_depth > 0 => break,
                 Some(Tok::Ident(_)) | Some(Tok::Num(_)) | Some(Tok::Str(_)) | Some(Tok::LParen) | Some(Tok::Underscore) => {
                     let a = self.parse_postfix()?;
                     f = STerm::App(Box::new(f), Box::new(a));
