@@ -355,3 +355,28 @@ theorem z_lt_trans (given x y z : Z) : Z.lt x y -> Z.lt y z -> Z.lt x z := by
   have h1le : Z.le x y := z_lt_implies_le x y h1
   have hsucc : Z.le (Z.add x Z.one) (Z.add y Z.one) := z_add_le_add x y Z.one Z.one h1le (Z.le_refl Z.one)
   exact z_le_trans (Z.add x Z.one) (Z.add y Z.one) z hsucc h2
+
+theorem z_le_lt_trans (given x y z : Z) : Z.le x y -> Z.lt y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  have hsucc : Z.le (Z.add x Z.one) (Z.add y Z.one) := z_add_le_add x y Z.one Z.one h1 (Z.le_refl Z.one)
+  exact z_le_trans (Z.add x Z.one) (Z.add y Z.one) z hsucc h2
+
+theorem z_lt_le_trans (given x y z : Z) : Z.lt x y -> Z.le y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  exact z_le_trans (Z.add x Z.one) y z h1 h2
+
+theorem z_lt_add_le (given x y z w : Z) : Z.lt x y -> Z.le z w -> Z.lt (Z.add x z) (Z.add y w) := by
+  intro h1
+  intro h2
+  have hadd : Z.le (Z.add (Z.add x Z.one) z) (Z.add y w) := z_add_le_add (Z.add x Z.one) y z w h1 h2
+  have heq : Z.eqv (Z.add (Z.add x Z.one) z) (Z.add (Z.add x z) Z.one) := by
+    solve z
+  exact Z.le_congr_left (Z.add (Z.add x Z.one) z) (Z.add (Z.add x z) Z.one) (Z.add y w) heq hadd
+
+theorem z_lt_add (given x y z w : Z) : Z.lt x y -> Z.lt z w -> Z.lt (Z.add x z) (Z.add y w) := by
+  intro h1
+  intro h2
+  have h2le : Z.le z w := z_lt_implies_le z w h2
+  exact z_lt_add_le x y z w h1 h2le
