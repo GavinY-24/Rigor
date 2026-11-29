@@ -91,7 +91,8 @@ need their Cauchy-sequence correctness proofs.
 
 Rational arithmetic now uses a raw pair-of-naturals integer representation
 (`Z`) chosen for automation rather than sign-case proof scripts. The
-proof-producing `solve rat` tactic handles open rational semiring identities
+proof-producing `solve z` and `solve rat` tactics handle open integer/rational
+semiring identities
 over `+`, `-`, and `*` stated with `Rat.eqv`, including inversion/division
 by nonzero closed rational terms; unlike an oracle, it returns a
 kernel-checkable proof term whose arithmetic obligations are discharged by the

@@ -541,6 +541,28 @@ impl RatEncode {
     }
 }
 
+/// Proof-producing integer semiring solver for goals stated with `Z.eqv`.
+pub fn z_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
+    let mut enc = RatEncode::default();
+    let l = enc.z(lhs)?;
+    let r = enc.z(rhs)?;
+    let (lp, rp) = zpoly_eqv_sides(l, r);
+    let mut proof = crate::poly::poly_identity_proof(&lp, &rp, &enc.vars)?;
+    for i in (0..enc.atoms.len()).rev() {
+        let atom = enc.atoms[i].clone();
+        if matches!(atom, NExpr::Var(_)) {
+            continue;
+        }
+        proof = NExpr::Let(
+            enc.vars[i].clone(),
+            Box::new(nat()),
+            Box::new(atom),
+            Box::new(proof),
+        );
+    }
+    Ok(proof)
+}
+
 /// Proof-producing rational semiring solver for goals stated with `Rat.eqv`.
 /// Arbitrary projection atoms are represented by fresh Nat variables and then
 /// bound by definitional `let`s, so the returned proof is a closed kernel term

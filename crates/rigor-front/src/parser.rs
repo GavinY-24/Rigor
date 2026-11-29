@@ -795,6 +795,7 @@ fn parse_tactic_line(toks: &[Tok], rest: &mut &[Line], base: usize) -> PResult<T
             match toks.get(1) {
                 Some(Tok::Ident(s)) if s == "poly" => Ok(Tactic::Solve(SolveKind::Poly)),
                 Some(Tok::Ident(s)) if s == "rat" => Ok(Tactic::Solve(SolveKind::Rat)),
+                Some(Tok::Ident(s)) if s == "z" => Ok(Tactic::Solve(SolveKind::Z)),
                 Some(Tok::Ident(s)) if s == "sat" => Ok(Tactic::Solve(SolveKind::Sat)),
                 Some(Tok::Ident(s)) if s == "farkas" => {
                     let mut mults = Vec::new();

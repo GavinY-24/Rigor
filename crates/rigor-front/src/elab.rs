@@ -7,7 +7,7 @@
 use crate::ast::*;
 use rigor_certificates::linarith::{nat_farkas_proof, NatIneq};
 use rigor_certificates::poly::{poly_identity_proof, PolyExpr};
-use rigor_certificates::real::{rat_eqv_proof, rat_order_closed_proof};
+use rigor_certificates::real::{rat_eqv_proof, rat_order_closed_proof, z_eqv_proof};
 use rigor_certificates::sat::{unsat_case_proof, Formula};
 use rigor_kernel::{lower, to_named, Context, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
@@ -800,7 +800,10 @@ impl Elab {
                 let strict_op = op == Lt || op == Gt;
                 let cname = match (ns.as_str(), strict_op) {
                     ("Int", false) => "Int.le",
+                    ("Z", false) => "Z.le",
+                    ("Z", true) => "Z.lt",
                     ("Rat", false) => "Rat.le",
+                    ("Rat", true) => "Rat.lt",
                     ("Nat", false) => "Nat.le",
                     ("Nat", true) => "Nat.lt",
                     _ => return Err(format!("comparison not available for {ns}")),
@@ -832,6 +835,9 @@ impl Elab {
                     ("Int", Add) => "Int.add",
                     ("Int", Sub) => "Int.sub",
                     ("Int", Mul) => "Int.mul",
+                    ("Z", Add) => "Z.add",
+                    ("Z", Sub) => "Z.sub",
+                    ("Z", Mul) => "Z.mul",
                     ("Rat", Add) => "Rat.add",
                     ("Rat", Sub) => "Rat.sub",
                     ("Rat", Mul) => "Rat.mul",
@@ -1671,6 +1677,18 @@ impl Elab {
                     (NExpr::Const(n, _), 2) if n == "Rat.lt" => rat_order_closed_proof(&args[0], &args[1], true)?,
                     _ => return Err("solve rat: goal is not Rat.eqv, Rat.le, or Rat.lt".into()),
                 };
+                self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
+                self.set_assign(state, goal.id, proof);
+                state.refocus();
+                Ok(())
+            }
+            SolveKind::Z => {
+                let (head, args) = spine(&goal.target);
+                match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Z.eqv" => {}
+                    _ => return Err("solve z: goal is not a Z.eqv".into()),
+                }
+                let proof = z_eqv_proof(&args[0], &args[1])?;
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();

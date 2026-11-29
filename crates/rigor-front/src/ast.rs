@@ -85,6 +85,7 @@ pub enum HaveProof {
 pub enum SolveKind {
     Poly,
     Rat,
+    Z,
     Farkas(Vec<BigUint>),
     Sat,
 }
