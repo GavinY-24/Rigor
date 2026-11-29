@@ -380,3 +380,13 @@ theorem z_lt_add (given x y z w : Z) : Z.lt x y -> Z.lt z w -> Z.lt (Z.add x z) 
   intro h2
   have h2le : Z.le z w := z_lt_implies_le z w h2
   exact z_lt_add_le x y z w h1 h2le
+
+theorem z_le_of_eqv (given a b : Z) : Z.eqv a b -> Z.le a b := by
+  intro h
+  exact nat_le_of_eq (a.pos + b.neg) (b.pos + a.neg) h
+
+theorem z_le_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.le a b -> Z.le a c := by
+  intro heq
+  intro hle
+  have hbc : Z.le b c := z_le_of_eqv b c heq
+  exact z_le_trans a b c hle hbc
