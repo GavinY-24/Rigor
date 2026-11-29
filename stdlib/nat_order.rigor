@@ -96,3 +96,16 @@ theorem nat_sub_le_add_sub (given a b c : Nat) : Nat.le (Nat.sub a c) (Nat.sub a
     have hzle : Nat.le (Nat.sub a c) 0 := nat_le_of_eq (Nat.sub a c) 0 hz
     have hzpos : Nat.le 0 (Nat.sub a b + Nat.sub b c) := Nat.zero_le (Nat.sub a b + Nat.sub b c)
     exact Nat.le_trans (Nat.sub a c) 0 (Nat.sub a b + Nat.sub b c) hzle hzpos
+
+theorem nat_add4_outer_swap (given a b c d : Nat) : (a + b) + (c + d) = (a + d) + (b + c) := by
+  solve poly
+
+def nat_dist (given x y : Nat) : Nat := Nat.sub x y + Nat.sub y x
+
+theorem nat_dist_triangle (given x y z : Nat) : Nat.le (nat_dist x z) (nat_dist x y + nat_dist y z) := by
+  have h1 : Nat.le (Nat.sub x z) (Nat.sub x y + Nat.sub y z) := nat_sub_le_add_sub x y z
+  have h2 : Nat.le (Nat.sub z x) (Nat.sub z y + Nat.sub y x) := nat_sub_le_add_sub z y x
+  have hadd : Nat.le (Nat.sub x z + Nat.sub z x) ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) := Nat.add_le_add (Nat.sub x z) (Nat.sub x y + Nat.sub y z) (Nat.sub z x) (Nat.sub z y + Nat.sub y x) h1 h2
+  have hperm : (Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x) = (Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y) := nat_add4_outer_swap (Nat.sub x y) (Nat.sub y z) (Nat.sub z y) (Nat.sub y x)
+  have hpermle : Nat.le ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) := nat_le_of_eq ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hperm
+  exact Nat.le_trans (Nat.sub x z + Nat.sub z x) ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hadd hpermle
