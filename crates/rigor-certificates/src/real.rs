@@ -826,6 +826,8 @@ fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
     proof
 }
 
+const ORDER_NORMAL_FORM_LIMIT: usize = 2_000;
+
 fn nat_square_ineq_proof(
     small_poly: &PolyExpr,
     large_poly: &PolyExpr,
@@ -837,6 +839,10 @@ fn nat_square_ineq_proof(
     // the opposite branch is transported by semiring equality proofs.
     let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
     let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
+    for e in [small_poly, &core_l, &core_r, large_poly] {
+        normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
+            .map_err(|_| "square inequality normal form exceeds expansion limit".to_string())?;
+    }
     let eq_small_core = crate::poly::poly_identity_proof(small_poly, &core_l, vars)
         .map_err(|_| "square inequality is outside the normalized square fragment".to_string())?;
     let eq_core_large = crate::poly::poly_identity_proof(&core_r, large_poly, vars)
@@ -972,7 +978,6 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
         }
     }
 
-    const ORDER_NORMAL_FORM_LIMIT: usize = 2_000;
     let small_nf = normalize_limited(&small_poly, ORDER_NORMAL_FORM_LIMIT)
         .map_err(|e| format!("solve rat: {e}"))?;
     let large_nf = normalize_limited(&large_poly, ORDER_NORMAL_FORM_LIMIT)
@@ -2218,7 +2223,23 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{nat_square_ineq_proof, padd, pmul, pv};
     use crate::bootstrap_kernel;
+    use crate::poly::PolyExpr;
+
+    #[test]
+    fn square_fragment_respects_normal_form_limit() {
+        let vars: Vec<String> = (0..12).map(|i| format!("x{i}")).collect();
+        let mut wide = padd(pv(0), PolyExpr::konst(1));
+        for i in 1..12 {
+            wide = pmul(wide, padd(pv(i), PolyExpr::konst(1)));
+        }
+        let small = pmul(pmul(PolyExpr::konst(2), wide.clone()), pv(12));
+        let large = padd(pmul(wide.clone(), wide), pmul(pv(12), pv(12)));
+        let err = nat_square_ineq_proof(&small, &large, &small, &large, &vars)
+            .expect_err("oversized square normal form must be rejected");
+        assert!(err.contains("expansion limit"), "unexpected error: {err}");
+    }
 
     #[test]
     fn bootstrap_includes_checked_real_zero() {
