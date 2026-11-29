@@ -483,3 +483,7 @@ theorem z_le_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le
       have hfact : Nat.le ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) := nat_le_eq_congr_left ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) hl hmessy
       have hfact2 : Nat.le ((pos + neg'1) * k) ((pos'1 + neg) * k) := nat_le_eq_congr_right ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos'1 + neg) * k) ((pos + neg'1) * k) hr hfact
       exact nat_mul_le_cancel_right_pos k (pos + neg'1) (pos'1 + neg) hk hfact2
+
+theorem z_eqv_symm (given a b : Z) : Z.eqv a b -> Z.eqv b a := by
+  intro h
+  exact Eq.symm Nat (a.pos + b.neg) (b.pos + a.neg) h
