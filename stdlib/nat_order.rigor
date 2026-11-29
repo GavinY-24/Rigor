@@ -621,3 +621,29 @@ theorem z_lt_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.lt a b -> Z.lt a
   intro hlt
   have hbc : Z.le b c := z_le_of_eqv b c heq
   exact z_lt_le_trans a b c hlt hbc
+
+theorem z_eqv_trans (given x y z : Z) : Z.eqv x y -> Z.eqv y z -> Z.eqv x z := by
+  cases x
+  case mk
+    cases y
+    case mk
+      cases z
+      case mk
+        intro h1
+        intro h2
+        have h1z : (pos + neg'1) + neg'2 = (pos'1 + neg) + neg'2 := congrArg Nat Nat (fun (t : Nat) => t + neg'2) (pos + neg'1) (pos'1 + neg) h1
+        have h2x : (pos'1 + neg'2) + neg = (pos'2 + neg'1) + neg := congrArg Nat Nat (fun (t : Nat) => t + neg) (pos'1 + neg'2) (pos'2 + neg'1) h2
+        have hmid : (pos'1 + neg) + neg'2 = (pos'1 + neg'2) + neg := by
+          solve poly
+        have hleft : (pos + neg'1) + neg'2 = (pos + neg'2) + neg'1 := by
+          solve poly
+        have hright : (pos'2 + neg'1) + neg = (pos'2 + neg) + neg'1 := by
+          solve poly
+        have hcommon : (pos + neg'2) + neg'1 = (pos'2 + neg) + neg'1 := by
+          calc
+            (pos + neg'2) + neg'1 = (pos + neg'1) + neg'2 := Eq.symm Nat ((pos + neg'1) + neg'2) ((pos + neg'2) + neg'1) hleft
+            _ = (pos'1 + neg) + neg'2 := h1z
+            _ = (pos'1 + neg'2) + neg := hmid
+            _ = (pos'2 + neg'1) + neg := h2x
+            _ = (pos'2 + neg) + neg'1 := hright
+        exact Nat.add_cancel_right (pos + neg'2) (pos'2 + neg) neg'1 hcommon
