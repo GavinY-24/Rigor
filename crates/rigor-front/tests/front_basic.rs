@@ -243,6 +243,8 @@ theorem opaque_abs_div_add_zero (given x y : Rat) : Rat.eqv (Rat.abs (Rat.div x 
   solve rat
 theorem square_nonneg (given x : Rat) : Rat.le Rat.zero (x * x) := by
   solve rat
+theorem noncanonical_zero_square_nonneg (given x : Rat) : Rat.le ((Rat.ofNat 0) / (Rat.ofNat 2)) (x * x) := by
+  solve rat
 theorem neg_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.neg x) * (Rat.neg x)) := by
   solve rat
 theorem sum_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x + y) * (x + y)) := by

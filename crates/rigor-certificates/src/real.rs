@@ -982,6 +982,55 @@ fn nat_square_ineq_proof(
     ))
 }
 
+
+fn nat_scaled_square_ineq_proof(
+    small_poly: &PolyExpr,
+    large_poly: &PolyExpr,
+    p: &PolyExpr,
+    q: &PolyExpr,
+    scale: &PolyExpr,
+    vars: &[String],
+) -> Result<NExpr, String> {
+    let core_l = pmul(pmul(PolyExpr::konst(2), p.clone()), q.clone());
+    let core_r = padd(pmul(p.clone(), p.clone()), pmul(q.clone(), q.clone()));
+    let scaled_l = pmul(scale.clone(), core_l.clone());
+    let scaled_r = pmul(scale.clone(), core_r.clone());
+    for e in [small_poly, &scaled_l, &scaled_r, large_poly] {
+        normalize_limited(e, ORDER_NORMAL_FORM_LIMIT)
+            .map_err(|_| "scaled square inequality normal form exceeds expansion limit".to_string())?;
+    }
+    let eq_small_scaled = crate::poly::poly_identity_proof(small_poly, &scaled_l, vars)
+        .map_err(|_| "scaled square inequality is outside the normalized square fragment".to_string())?;
+    let eq_scaled_large = crate::poly::poly_identity_proof(&scaled_r, large_poly, vars)
+        .map_err(|_| "scaled square inequality is outside the normalized square fragment".to_string())?;
+
+    let small_n = poly_to_nexpr(small_poly, vars);
+    let large_n = poly_to_nexpr(large_poly, vars);
+    let scaled_l_n = poly_to_nexpr(&scaled_l, vars);
+    let scaled_r_n = poly_to_nexpr(&scaled_r, vars);
+    let core_l_n = poly_to_nexpr(&core_l, vars);
+    let core_r_n = poly_to_nexpr(&core_r, vars);
+    let scale_n = poly_to_nexpr(scale, vars);
+    let p_n = poly_to_nexpr(p, vars);
+    let q_n = poly_to_nexpr(q, vars);
+
+    let hcore = apps(c("Nat.two_mul_le_add_squares"), &[p_n, q_n]);
+    let hscaled = apps(
+        c("Nat.mul_le_mul_left"),
+        &[scale_n, core_l_n, core_r_n, hcore],
+    );
+    let h_small_scaled = nat_le_of_eq(small_n.clone(), scaled_l_n.clone(), eq_small_scaled);
+    let h_scaled_large = nat_le_of_eq(scaled_r_n.clone(), large_n.clone(), eq_scaled_large);
+    let h1 = apps(
+        c("Nat.le_trans"),
+        &[small_n.clone(), scaled_l_n, scaled_r_n.clone(), h_small_scaled, hscaled],
+    );
+    Ok(apps(
+        c("Nat.le_trans"),
+        &[small_n, scaled_r_n, large_n, h1, h_scaled_large],
+    ))
+}
+
 fn rat_square_nonneg_direct_proof(x: &NExpr) -> Result<NExpr, String> {
     let mut enc = RatEncode::default();
     let xq = enc.rat(x)?;
@@ -1023,10 +1072,12 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
     }
     let zero_lhs_input = matches!(&l.num.pos, PolyExpr::Const(n) if n.is_zero())
         && matches!(&l.num.neg, PolyExpr::Const(n) if n.is_zero());
-    // A universal square fact needs no arithmetic encoding of the square at
-    // all. Recognize it before expanding the right-hand side so factored
-    // expressions do not hit the solver's arithmetic expansion guard.
-    if !strict && zero_lhs_input {
+    // The square theorem is stated with the canonical `Rat.zero` endpoint.
+    // Other zero representatives (for example 0/2) are propositionally equal
+    // but not definitionally that endpoint, so they must use the general
+    // cross-multiplied proof below rather than this direct application.
+    let unit_denominator_input = matches!(&l.den, PolyExpr::Const(n) if *n == BigUint::one());
+    if !strict && zero_lhs_input && unit_denominator_input {
         let (rhead, rargs) = nspine(rhs);
         if matches!(&rhead, NExpr::Const(name, _) if name == "Rat.mul")
             && rargs.len() == 2
@@ -1035,10 +1086,33 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
             return Ok(apps(c("Rat.square_nonneg"), &[rargs[0].clone()]));
         }
     }
+    let square_operand = if !strict && zero_lhs_input {
+        let (rhead, rargs) = nspine(rhs);
+        if matches!(&rhead, NExpr::Const(name, _) if name == "Rat.mul")
+            && rargs.len() == 2
+            && rargs[0] == rargs[1]
+        {
+            Some(rargs[0].clone())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let zero_scale = l.den.clone();
     let r = enc.rat(rhs)?;
     if r.num.too_large {
         return Err("solve rat: raw product expansion is too large".into());
     }
+    let square_components = if let Some(x) = &square_operand {
+        let xq = enc.rat(x)?;
+        if xq.num.too_large {
+            return Err("solve rat: raw product expansion is too large".into());
+        }
+        Some((xq.num.pos.clone(), xq.num.neg.clone()))
+    } else {
+        None
+    };
     let (a, b) = qpoly_order_cross(l, r)?;
     let mut small_poly = padd(a.pos.clone(), b.neg.clone());
     let large_poly = padd(b.pos.clone(), a.neg.clone());
@@ -1052,6 +1126,19 @@ pub fn rat_order_closed_proof(lhs: &NExpr, rhs: &NExpr, strict: bool) -> Result<
             poly_closed_value(&large_poly),
         ) {
             return nat_le_closed_proof(small, &large);
+        }
+    }
+
+    if let Some((p, q)) = square_components {
+        if let Ok(proof) = nat_scaled_square_ineq_proof(
+            &small_poly,
+            &large_poly,
+            &p,
+            &q,
+            &zero_scale,
+            &enc.vars,
+        ) {
+            return Ok(wrap_rat_atoms(proof, &enc));
         }
     }
 
