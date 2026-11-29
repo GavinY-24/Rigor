@@ -133,6 +133,23 @@ fn corpus_family(name: &str, src: &str) {
 }
 
 #[test]
+fn corpus_nonarith_lazy_differential() {
+    let mut lines = vec![
+        "module NonarithLazy".to_string(),
+        "def firstNat (given a b : Nat) : Nat := a".to_string(),
+        "def bigNat : Nat := 100000 + 1".to_string(),
+        "def d0 : Nat := firstNat bigNat bigNat".to_string(),
+    ];
+    for i in 1..=20 {
+        lines.push(format!("def d{i} : Nat := firstNat d{} d{}", i - 1, i - 1));
+    }
+    lines.push("theorem lazy_nonarith : d20 = bigNat := by
+  trivial".to_string());
+    corpus_family("nonarith_lazy", &lines.join("
+"));
+}
+
+#[test]
 fn corpus_algebra() {
     corpus_family("algebra", ALGEBRA);
 }

@@ -663,6 +663,8 @@ class Kernel:
 
         if len(args) < 2:
             return None
+        if name not in {"Nat.add", "Nat.mul", "Nat.sub", "Nat.pow", "Nat.div", "Nat.mod"}:
+            return None
         if name == "Nat.mul" and args[0][0] == "litnat" and args[0][1] == 0:
             result = ("litnat", 0)
             for a in args[2:]:
