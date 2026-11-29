@@ -175,3 +175,34 @@ theorem nat_dist_add_pairs_std_zero_form (given p q n m : Nat) : Nat.le (nat_dis
 
 theorem z_abs_add (given x y : Z) : Z.le (Z.abs (Z.add x y)) (Z.add (Z.abs x) (Z.abs y)) := by
   exact nat_dist_add_pairs_std_zero_form x.pos y.pos x.neg y.neg
+
+theorem nat_le_eq_congr_left (given a b c : Nat) (assuming heq : a = b) (assuming hle : Nat.le a c) : Nat.le b c := by
+  cases heq
+  case refl
+    exact hle
+
+theorem nat_le_eq_congr_right (given a b c : Nat) (assuming heq : a = b) (assuming hle : Nat.le c a) : Nat.le c b := by
+  cases heq
+  case refl
+    exact hle
+
+theorem nat_mul_le_mul_right (given k a b : Nat) (assuming h : Nat.le a b) : Nat.le (a * k) (b * k) := by
+  have hl : Nat.le (k * a) (k * b) := Nat.mul_le_mul_left k a b h
+  have hca : k * a = a * k := Nat.mul_comm k a
+  have hcb : k * b = b * k := Nat.mul_comm k b
+  have h1 : Nat.le (a * k) (k * b) := nat_le_eq_congr_left (k * a) (a * k) (k * b) hca hl
+  exact nat_le_eq_congr_right (k * b) (b * k) (a * k) hcb h1
+
+theorem z_le_mul_ofNat_right (given x y : Z) (given k : Nat) : Z.le x y -> Z.le (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro h
+      have hs : Nat.le ((pos + neg'1) * k) ((pos'1 + neg) * k) := nat_mul_le_mul_right k (pos + neg'1) (pos'1 + neg) h
+      have heql : (pos + neg'1) * k = (pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k) := by
+        solve poly
+      have heqr : (pos'1 + neg) * k = (pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k) := by
+        solve poly
+      have h1 : Nat.le ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) := nat_le_eq_congr_left ((pos + neg'1) * k) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) heql hs
+      exact nat_le_eq_congr_right ((pos'1 + neg) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) heqr h1
