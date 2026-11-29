@@ -411,6 +411,22 @@ impl ProofState {
 // Elaborator
 // ---------------------------------------------------------------------------
 
+
+fn surface_level(scope: &[String], name: &str) -> Result<Level, String> {
+    if name.chars().all(|c| c.is_ascii_digit()) {
+        let n: u32 = name.parse().map_err(|_| format!("universe level '{name}' is too large"))?;
+        let mut l = Level::Zero;
+        for _ in 0..n {
+            l = Level::Succ(Box::new(l));
+        }
+        return Ok(l);
+    }
+    scope.iter()
+        .position(|p| p == name)
+        .map(|i| Level::Param(i as u32))
+        .ok_or_else(|| format!("universe parameter '{name}' is not declared on this declaration"))
+}
+
 pub struct Elab {
     pub kernel: Kernel,
     pub strict: bool,
@@ -618,13 +634,8 @@ impl Elab {
                     if names.len() != 1 {
                         return Err("Type takes exactly one universe argument: Type.{u}".into());
                     }
-                    match self.level_scope.iter().position(|p| p == &names[0]) {
-                        Some(i) => Ok(NExpr::sort(Level::Succ(Box::new(Level::Param(i as u32))))),
-                        None => Err(format!(
-                            "universe parameter '{}' is not declared on this declaration",
-                            names[0]
-                        )),
-                    }
+                    let l = surface_level(&self.level_scope, &names[0])?;
+                    Ok(NExpr::sort(Level::Succ(Box::new(l))))
                 }
                 STerm::Ident(s) if s == "Prop" => {
                     Err("Prop has no universe parameter (Prop = Sort 0)".into())
@@ -632,10 +643,7 @@ impl Elab {
                 STerm::Ident(s) => {
                     let mut levels = Vec::new();
                     for n in names {
-                        match self.level_scope.iter().position(|p| p == n) {
-                            Some(i) => levels.push(Level::Param(i as u32)),
-                            None => return Err(format!("universe parameter '{n}' is not declared on this declaration")),
-                        }
+                        levels.push(surface_level(&self.level_scope, n)?);
                     }
                     Ok(NExpr::Const(s.clone(), levels))
                 }

@@ -402,6 +402,19 @@ theorem use_in_ex : use_in id_nat 3 = 3 := by
     );
 }
 
+
+#[test]
+fn concrete_universe_levels_enable_large_elimination() {
+    verify_ok(
+        r#"
+module Demo
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+theorem zero_case : nat_is_zero 0 := by
+  exact True.intro
+"#,
+    );
+}
+
 #[test]
 fn sorry_is_rejected() {
     let res = compile(

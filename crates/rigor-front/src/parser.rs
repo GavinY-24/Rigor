@@ -541,7 +541,11 @@ impl Parser {
                         self.bump();
                         let mut levels = Vec::new();
                         loop {
-                            levels.push(self.expect_ident()?);
+                            match self.bump() {
+                                Some(Tok::Ident(s)) => levels.push(s),
+                                Some(Tok::Num(n)) => levels.push(n.to_string()),
+                                other => return Err(format!("expected universe level, found {}", other.as_ref().map(describe).unwrap_or_else(|| "end of input".to_string()))),
+                            }
                             if matches!(self.peek(), Some(Tok::Comma)) {
                                 self.bump();
                             } else {
