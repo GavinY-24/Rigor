@@ -62,9 +62,106 @@ fn pk(n: u64) -> PolyExpr {
 fn padd(a: PolyExpr, b: PolyExpr) -> PolyExpr {
     PolyExpr::add(a, b)
 }
+fn pmul(a: PolyExpr, b: PolyExpr) -> PolyExpr {
+    PolyExpr::mul(a, b)
+}
 fn nat_poly_proof(vars: &[String], lhs: PolyExpr, rhs: PolyExpr) -> Result<NExpr, String> {
     crate::poly::poly_identity_proof(&lhs, &rhs, vars)
 }
+
+#[derive(Clone)]
+struct ZPoly {
+    pos: PolyExpr,
+    neg: PolyExpr,
+}
+impl ZPoly {
+    fn add(self, other: Self) -> Self {
+        ZPoly {
+            pos: padd(self.pos, other.pos),
+            neg: padd(self.neg, other.neg),
+        }
+    }
+    fn neg(self) -> Self {
+        ZPoly {
+            pos: self.neg,
+            neg: self.pos,
+        }
+    }
+    fn mul(self, other: Self) -> Self {
+        ZPoly {
+            pos: padd(
+                pmul(self.pos.clone(), other.pos.clone()),
+                pmul(self.neg.clone(), other.neg.clone()),
+            ),
+            neg: padd(pmul(self.pos, other.neg), pmul(self.neg, other.pos)),
+        }
+    }
+    fn of_nat(n: PolyExpr) -> Self {
+        ZPoly { pos: n, neg: pk(0) }
+    }
+}
+#[derive(Clone)]
+struct QPoly {
+    num: ZPoly,
+    den: PolyExpr,
+}
+impl QPoly {
+    fn add(self, other: Self) -> Self {
+        let left = self.num.clone().mul(ZPoly::of_nat(other.den.clone()));
+        let right = other.num.clone().mul(ZPoly::of_nat(self.den.clone()));
+        QPoly {
+            num: left.add(right),
+            den: pmul(self.den, other.den),
+        }
+    }
+    fn mul(self, other: Self) -> Self {
+        QPoly {
+            num: self.num.mul(other.num),
+            den: pmul(self.den, other.den),
+        }
+    }
+    fn neg(self) -> Self {
+        QPoly {
+            num: self.num.neg(),
+            den: self.den,
+        }
+    }
+}
+fn zpoly_eqv_sides(a: ZPoly, b: ZPoly) -> (PolyExpr, PolyExpr) {
+    (padd(a.pos, b.neg), padd(b.pos, a.neg))
+}
+fn qpoly_eqv_sides(a: QPoly, b: QPoly) -> (PolyExpr, PolyExpr) {
+    let left = a.num.mul(ZPoly::of_nat(b.den));
+    let right = b.num.mul(ZPoly::of_nat(a.den));
+    zpoly_eqv_sides(left, right)
+}
+fn zpoly_var(pos: usize, neg: usize) -> ZPoly {
+    ZPoly {
+        pos: pv(pos),
+        neg: pv(neg),
+    }
+}
+fn qpoly_var(pos: usize, neg: usize, den: usize) -> QPoly {
+    QPoly {
+        num: zpoly_var(pos, neg),
+        den: pv(den),
+    }
+}
+
+fn q_component_expr(prefix: &str) -> NExpr {
+    let pos = format!("{prefix}p");
+    let neg = format!("{prefix}n");
+    let den = format!("{prefix}d");
+    rat_mk(zmk(v(&pos), v(&neg)), v(&den))
+}
+fn q_component_names(prefix: &str) -> [String; 3] {
+    [
+        format!("{prefix}p"),
+        format!("{prefix}n"),
+        format!("{prefix}d"),
+    ]
+}
+
 fn int_add(x: NExpr, y: NExpr) -> NExpr {
     apps(c("Int.add"), &[x, y])
 }
@@ -113,6 +210,90 @@ fn rat_valid(x: NExpr) -> NExpr {
 fn rat_eqv(x: NExpr, y: NExpr) -> NExpr {
     apps(c("Rat.eqv"), &[x, y])
 }
+fn z() -> NExpr {
+    c("Z")
+}
+fn zpos(x: NExpr) -> NExpr {
+    NExpr::Proj("Z".to_string(), 0, Box::new(x))
+}
+fn znegpart(x: NExpr) -> NExpr {
+    NExpr::Proj("Z".to_string(), 1, Box::new(x))
+}
+fn zmk(p: NExpr, n: NExpr) -> NExpr {
+    apps(c("Z.mk"), &[p, n])
+}
+fn zadd(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Z.add"), &[x, y])
+}
+fn zmul(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Z.mul"), &[x, y])
+}
+fn eq_trans1(ty: NExpr, a: NExpr, b: NExpr, c_: NExpr, h1: NExpr, h2: NExpr) -> NExpr {
+    apps(cl("Eq.trans", vec![type1()]), &[ty, a, b, c_, h1, h2])
+}
+fn congr1(ty_a: NExpr, ty_b: NExpr, f: NExpr, a: NExpr, b: NExpr, h: NExpr) -> NExpr {
+    apps(c("congrArg"), &[ty_a, ty_b, f, a, b, h])
+}
+fn zmk_congr(
+    left_pos: NExpr,
+    right_pos: NExpr,
+    left_neg: NExpr,
+    right_neg: NExpr,
+    pos_proof: NExpr,
+    neg_proof: NExpr,
+) -> NExpr {
+    let mid = zmk(right_pos.clone(), left_neg.clone());
+    let left = zmk(left_pos.clone(), left_neg.clone());
+    let right = zmk(right_pos.clone(), right_neg.clone());
+    let hpos = congr1(
+        nat(),
+        z(),
+        lam("p", nat(), zmk(v("p"), left_neg.clone())),
+        left_pos,
+        right_pos.clone(),
+        pos_proof,
+    );
+    let hneg = congr1(
+        nat(),
+        z(),
+        lam("n", nat(), zmk(right_pos.clone(), v("n"))),
+        left_neg,
+        right_neg,
+        neg_proof,
+    );
+    eq_trans1(z(), left, mid, right, hpos, hneg)
+}
+
+fn zeqv(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Z.eqv"), &[x, y])
+}
+fn z_of_nat(n: NExpr) -> NExpr {
+    app(c("Z.ofNat"), n)
+}
+fn z_to_int(x: NExpr) -> NExpr {
+    apps(c("Int.ofDiff"), &[zpos(x.clone()), znegpart(x)])
+}
+fn zlt(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Z.lt"), &[x, y])
+}
+fn zle(x: NExpr, y: NExpr) -> NExpr {
+    apps(c("Z.le"), &[x, y])
+}
+fn pi_nats(names: &[&str], body: NExpr) -> NExpr {
+    let mut out = body;
+    for name in names.iter().rev() {
+        out = pi(name, nat(), out);
+    }
+    out
+}
+fn lam_nats(names: &[&str], body: NExpr) -> NExpr {
+    let mut out = body;
+    for name in names.iter().rev() {
+        out = lam(name, nat(), out);
+    }
+    out
+}
+
 fn real_seq(x: NExpr) -> NExpr {
     NExpr::Proj("Real".to_string(), 0, Box::new(x))
 }
@@ -127,6 +308,205 @@ fn refl1(ty: NExpr, a: NExpr) -> NExpr {
 }
 fn exists_nat(p: NExpr) -> NExpr {
     apps(cl("Exists", vec![type1()]), &[nat(), p])
+}
+
+fn nspine(e: &NExpr) -> (NExpr, Vec<NExpr>) {
+    let mut args = Vec::new();
+    let mut cur = e.clone();
+    while let NExpr::App(f, a) = cur {
+        args.push((*a).clone());
+        cur = (*f).clone();
+    }
+    args.reverse();
+    (cur, args)
+}
+
+#[derive(Default)]
+struct RatEncode {
+    atoms: Vec<NExpr>,
+    vars: Vec<String>,
+    fresh: usize,
+}
+impl RatEncode {
+    fn atom(&mut self, e: &NExpr) -> PolyExpr {
+        if let Some(i) = self.atoms.iter().position(|x| x == e) {
+            return pv(i);
+        }
+        let i = self.atoms.len();
+        let name = if let NExpr::Var(name) = e {
+            name.clone()
+        } else {
+            self.fresh += 1;
+            format!("__rat_atom_{}", self.fresh)
+        };
+        self.atoms.push(e.clone());
+        self.vars.push(name);
+        pv(i)
+    }
+    fn nat(&mut self, e: &NExpr) -> Result<PolyExpr, String> {
+        match e {
+            NExpr::LitNat(n) => Ok(PolyExpr::Const(n.clone())),
+            NExpr::Const(name, _) if name == "Nat.zero" => Ok(pk(0)),
+            _ => {
+                let (head, args) = nspine(e);
+                if let NExpr::Const(name, _) = &head {
+                    match (name.as_str(), args.len()) {
+                        ("Nat.succ", 1) => return Ok(padd(self.nat(&args[0])?, pk(1))),
+                        ("Nat.add", 2) => {
+                            let a = self.nat(&args[0])?;
+                            let b = self.nat(&args[1])?;
+                            return Ok(padd(a, b));
+                        }
+                        ("Nat.mul", 2) => {
+                            let a = self.nat(&args[0])?;
+                            let b = self.nat(&args[1])?;
+                            return Ok(pmul(a, b));
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(self.atom(e))
+            }
+        }
+    }
+    fn z(&mut self, e: &NExpr) -> Result<ZPoly, String> {
+        if let NExpr::Const(name, _) = e {
+            if name == "Z.zero" {
+                return Ok(ZPoly {
+                    pos: pk(0),
+                    neg: pk(0),
+                });
+            }
+            if name == "Z.one" {
+                return Ok(ZPoly {
+                    pos: pk(1),
+                    neg: pk(0),
+                });
+            }
+        }
+        let (head, args) = nspine(e);
+        if let NExpr::Const(name, _) = &head {
+            match (name.as_str(), args.len()) {
+                ("Z.ofNat", 1) => return Ok(ZPoly::of_nat(self.nat(&args[0])?)),
+                ("Z.mk", 2) => {
+                    return Ok(ZPoly {
+                        pos: self.nat(&args[0])?,
+                        neg: self.nat(&args[1])?,
+                    })
+                }
+                ("Z.add", 2) => {
+                    let a = self.z(&args[0])?;
+                    let b = self.z(&args[1])?;
+                    return Ok(a.add(b));
+                }
+                ("Z.neg", 1) => return Ok(self.z(&args[0])?.neg()),
+                ("Z.sub", 2) => {
+                    let a = self.z(&args[0])?;
+                    let b = self.z(&args[1])?.neg();
+                    return Ok(a.add(b));
+                }
+                ("Z.mul", 2) => {
+                    let a = self.z(&args[0])?;
+                    let b = self.z(&args[1])?;
+                    return Ok(a.mul(b));
+                }
+                _ => {}
+            }
+        }
+        let pos = NExpr::Proj("Z".to_string(), 0, Box::new(e.clone()));
+        let neg = NExpr::Proj("Z".to_string(), 1, Box::new(e.clone()));
+        Ok(ZPoly {
+            pos: self.atom(&pos),
+            neg: self.atom(&neg),
+        })
+    }
+    fn rat(&mut self, e: &NExpr) -> Result<QPoly, String> {
+        if let NExpr::Const(name, _) = e {
+            if name == "Rat.zero" {
+                return Ok(QPoly {
+                    num: ZPoly {
+                        pos: pk(0),
+                        neg: pk(0),
+                    },
+                    den: pk(1),
+                });
+            }
+            if name == "Rat.one" {
+                return Ok(QPoly {
+                    num: ZPoly {
+                        pos: pk(1),
+                        neg: pk(0),
+                    },
+                    den: pk(1),
+                });
+            }
+        }
+        let (head, args) = nspine(e);
+        if let NExpr::Const(name, _) = &head {
+            match (name.as_str(), args.len()) {
+                ("Rat.ofNat", 1) => {
+                    return Ok(QPoly {
+                        num: ZPoly::of_nat(self.nat(&args[0])?),
+                        den: pk(1),
+                    })
+                }
+                ("Rat.mk", 2) => {
+                    return Ok(QPoly {
+                        num: self.z(&args[0])?,
+                        den: self.nat(&args[1])?,
+                    })
+                }
+                ("Rat.add", 2) => {
+                    let a = self.rat(&args[0])?;
+                    let b = self.rat(&args[1])?;
+                    return Ok(a.add(b));
+                }
+                ("Rat.neg", 1) => return Ok(self.rat(&args[0])?.neg()),
+                ("Rat.sub", 2) => {
+                    let a = self.rat(&args[0])?;
+                    let b = self.rat(&args[1])?.neg();
+                    return Ok(a.add(b));
+                }
+                ("Rat.mul", 2) => {
+                    let a = self.rat(&args[0])?;
+                    let b = self.rat(&args[1])?;
+                    return Ok(a.mul(b));
+                }
+                _ => {}
+            }
+        }
+        let num = NExpr::Proj("Rat".to_string(), 0, Box::new(e.clone()));
+        let den = NExpr::Proj("Rat".to_string(), 1, Box::new(e.clone()));
+        Ok(QPoly {
+            num: self.z(&num)?,
+            den: self.atom(&den),
+        })
+    }
+}
+
+/// Proof-producing rational semiring solver for goals stated with `Rat.eqv`.
+/// Arbitrary projection atoms are represented by fresh Nat variables and then
+/// bound by definitional `let`s, so the returned proof is a closed kernel term
+/// in the original context (no oracle or axiom).
+pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
+    let mut enc = RatEncode::default();
+    let l = enc.rat(lhs)?;
+    let r = enc.rat(rhs)?;
+    let (lp, rp) = qpoly_eqv_sides(l, r);
+    let mut proof = crate::poly::poly_identity_proof(&lp, &rp, &enc.vars)?;
+    for i in (0..enc.atoms.len()).rev() {
+        let atom = enc.atoms[i].clone();
+        if matches!(atom, NExpr::Var(_)) {
+            continue;
+        }
+        proof = NExpr::Let(
+            enc.vars[i].clone(),
+            Box::new(nat()),
+            Box::new(atom),
+            Box::new(proof),
+        );
+    }
+    Ok(proof)
 }
 
 fn pi_positive_eps(body: NExpr) -> NExpr {
@@ -254,6 +634,153 @@ fn add_thm(k: &mut Kernel, name: &str, ty: NExpr, val: NExpr) -> Result<(), Stri
     k.add_definition(name, &[], ty, val, DeclKind::Theorem, Reducibility::Opaque)
         .map(|_| ())
         .map_err(|e| format!("{name}: {e}"))
+}
+
+/// Add the first checked layer of analysis. Everything here is a definition or
+/// a theorem with a kernel proof term; no Real/Complex operation is an axiom.
+pub(crate) fn bootstrap_z(k: &mut Kernel) -> Result<(), String> {
+    // `Z` is the scalable raw-pair integer representation used by the analysis
+    // library: `(p, n)` denotes `p - n`. Unlike the normal-form `Int` type,
+    // every arithmetic operation is a uniform polynomial in the components,
+    // so algebraic rearrangements can be discharged by the proof-producing Nat
+    // polynomial normalizer instead of sign-case proof scripts.
+    k.add_inductive_block(vec![InductiveSpec {
+        name: "Z".to_string(),
+        level_params: vec![],
+        ty: NExpr::type0(),
+        num_params: 0,
+        constructors: vec![("Z.mk".to_string(), pi("pos", nat(), pi("neg", nat(), z())))],
+    }])
+    .map_err(|e| format!("Z: {e}"))?;
+    add_def(k, "Z.zero", z(), zmk(lit(0), lit(0)))?;
+    add_def(k, "Z.one", z(), zmk(lit(1), lit(0)))?;
+    add_def(
+        k,
+        "Z.add",
+        pi("x", z(), pi("y", z(), z())),
+        lam(
+            "x",
+            z(),
+            lam(
+                "y",
+                z(),
+                zmk(
+                    nat_add(zpos(v("x")), zpos(v("y"))),
+                    nat_add(znegpart(v("x")), znegpart(v("y"))),
+                ),
+            ),
+        ),
+    )?;
+    add_def(
+        k,
+        "Z.neg",
+        pi("x", z(), z()),
+        lam("x", z(), zmk(znegpart(v("x")), zpos(v("x")))),
+    )?;
+    add_def(
+        k,
+        "Z.sub",
+        pi("x", z(), pi("y", z(), z())),
+        lam(
+            "x",
+            z(),
+            lam("y", z(), zadd(v("x"), app(c("Z.neg"), v("y")))),
+        ),
+    )?;
+    add_def(
+        k,
+        "Z.mul",
+        pi("x", z(), pi("y", z(), z())),
+        lam(
+            "x",
+            z(),
+            lam(
+                "y",
+                z(),
+                zmk(
+                    nat_add(
+                        nat_mul(zpos(v("x")), zpos(v("y"))),
+                        nat_mul(znegpart(v("x")), znegpart(v("y"))),
+                    ),
+                    nat_add(
+                        nat_mul(zpos(v("x")), znegpart(v("y"))),
+                        nat_mul(znegpart(v("x")), zpos(v("y"))),
+                    ),
+                ),
+            ),
+        ),
+    )?;
+
+    add_def(
+        k,
+        "Z.ofNat",
+        pi("n", nat(), z()),
+        lam("n", nat(), zmk(v("n"), lit(0))),
+    )?;
+    add_def(
+        k,
+        "Z.eqv",
+        pi("x", z(), pi("y", z(), NExpr::prop())),
+        lam(
+            "x",
+            z(),
+            lam(
+                "y",
+                z(),
+                eq1(
+                    nat(),
+                    nat_add(zpos(v("x")), znegpart(v("y"))),
+                    nat_add(zpos(v("y")), znegpart(v("x"))),
+                ),
+            ),
+        ),
+    )?;
+
+    add_def(
+        k,
+        "Z.le",
+        pi("x", z(), pi("y", z(), NExpr::prop())),
+        lam(
+            "x",
+            z(),
+            lam(
+                "y",
+                z(),
+                nat_le(
+                    nat_add(zpos(v("x")), znegpart(v("y"))),
+                    nat_add(zpos(v("y")), znegpart(v("x"))),
+                ),
+            ),
+        ),
+    )?;
+    add_def(
+        k,
+        "Z.lt",
+        pi("x", z(), pi("y", z(), NExpr::prop())),
+        lam(
+            "x",
+            z(),
+            lam("y", z(), zle(zadd(v("x"), c("Z.one")), v("y"))),
+        ),
+    )?;
+    add_def(
+        k,
+        "Z.abs",
+        pi("x", z(), z()),
+        lam(
+            "x",
+            z(),
+            app(
+                c("Z.ofNat"),
+                nat_add(
+                    apps(c("Nat.sub"), &[zpos(v("x")), znegpart(v("x"))]),
+                    apps(c("Nat.sub"), &[znegpart(v("x")), zpos(v("x"))]),
+                ),
+            ),
+        ),
+    )?;
+
+    Ok(())
 }
 
 /// Add the first checked layer of analysis. Everything here is a definition or
@@ -528,13 +1055,13 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
     // Basic rational constants and operations. `Rat` is represented as a raw
     // numerator/denominator pair, so comparisons must use `Rat.lt`/`Rat.le`;
     // raw definitional equality is intentionally not rational equality.
-    add_def(k, "Rat.zero", rat(), rat_mk(int_of_nat(lit(0)), lit(1)))?;
-    add_def(k, "Rat.one", rat(), rat_mk(int_of_nat(lit(1)), lit(1)))?;
+    add_def(k, "Rat.zero", rat(), rat_mk(z_of_nat(lit(0)), lit(1)))?;
+    add_def(k, "Rat.one", rat(), rat_mk(z_of_nat(lit(1)), lit(1)))?;
     add_def(
         k,
         "Rat.ofNat",
         pi("n", nat(), rat()),
-        lam("n", nat(), rat_mk(int_of_nat(v("n")), lit(1))),
+        lam("n", nat(), rat_mk(z_of_nat(v("n")), lit(1))),
     )?;
     add_def(
         k,
@@ -543,7 +1070,7 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         lam(
             "x",
             rat(),
-            rat_mk(app(c("Int.neg"), num(v("x"))), den(v("x"))),
+            rat_mk(app(c("Z.neg"), num(v("x"))), den(v("x"))),
         ),
     )?;
     add_def(
@@ -569,13 +1096,13 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
                 cl("Int.rec", vec![type1()]),
                 &[
                     lam("_", int(), rat()),
-                    lam("n", nat(), rat_mk(int_of_nat(den(v("x"))), v("n"))),
+                    lam("n", nat(), rat_mk(z_of_nat(den(v("x"))), v("n"))),
                     lam(
                         "n",
                         nat(),
-                        rat_mk(app(c("Int.neg"), int_of_nat(den(v("x")))), nat_succ(v("n"))),
+                        rat_mk(app(c("Z.neg"), z_of_nat(den(v("x")))), nat_succ(v("n"))),
                     ),
-                    num(v("x")),
+                    z_to_int(num(v("x"))),
                 ],
             ),
         ),
@@ -602,7 +1129,7 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
         lam(
             "x",
             rat(),
-            rat_mk(app(c("Int.abs"), num(v("x"))), den(v("x"))),
+            rat_mk(app(c("Z.abs"), num(v("x"))), den(v("x"))),
         ),
     )?;
 
@@ -619,10 +1146,9 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             lam(
                 "y",
                 rat(),
-                eq1(
-                    int(),
-                    apps(c("Int.mul"), &[num(v("x")), int_of_nat(den(v("y")))]),
-                    apps(c("Int.mul"), &[num(v("y")), int_of_nat(den(v("x")))]),
+                zeqv(
+                    zmul(num(v("x")), z_of_nat(den(v("y")))),
+                    zmul(num(v("y")), z_of_nat(den(v("x")))),
                 ),
             ),
         ),
@@ -666,12 +1192,9 @@ pub fn bootstrap_real(k: &mut Kernel) -> Result<(), String> {
             lam(
                 "y",
                 rat(),
-                apps(
-                    c("Int.lt"),
-                    &[
-                        apps(c("Int.mul"), &[num(v("x")), int_of_nat(den(v("y")))]),
-                        apps(c("Int.mul"), &[num(v("y")), int_of_nat(den(v("x")))]),
-                    ],
+                zlt(
+                    zmul(num(v("x")), z_of_nat(den(v("y")))),
+                    zmul(num(v("y")), z_of_nat(den(v("x")))),
                 ),
             ),
         ),

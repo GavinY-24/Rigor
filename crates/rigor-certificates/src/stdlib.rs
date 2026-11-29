@@ -1937,7 +1937,9 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
         ),
     )?;
 
-    // Rat : single-constructor structure (num : Int, den : Nat). The den != 0
+    crate::real::bootstrap_z(k)?;
+
+    // Rat : single-constructor structure (num : Z, den : Nat). The den != 0
     // side condition is carried by Rat.le / operations' users, in the strict
     // profile by explicit nonzero hypotheses (spec section 2.3).
     k.add_inductive_block(vec![ind(
@@ -1949,7 +1951,7 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
             "Rat.mk",
             pi(
                 "num",
-                int(),
+                c("Z"),
                 pi("den", nat(), c("Rat")),
             ),
         )],
@@ -1973,10 +1975,10 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
                     c("Rat.mk"),
                     &[
                         apps(
-                            c("Int.add"),
+                            c("Z.add"),
                             &[
-                                apps(c("Int.mul"), &[num_proj(v("x")), of_nat(den_proj(v("y")))]),
-                                apps(c("Int.mul"), &[num_proj(v("y")), of_nat(den_proj(v("x")))]),
+                                apps(c("Z.mul"), &[num_proj(v("x")), app(c("Z.ofNat"), den_proj(v("y")))]),
+                                apps(c("Z.mul"), &[num_proj(v("y")), app(c("Z.ofNat"), den_proj(v("x")))]),
                             ],
                         ),
                         mul_nat(den_proj(v("x")), den_proj(v("y"))),
@@ -1998,7 +2000,7 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
                 apps(
                     c("Rat.mk"),
                     &[
-                        apps(c("Int.mul"), &[num_proj(v("x")), num_proj(v("y"))]),
+                        apps(c("Z.mul"), &[num_proj(v("x")), num_proj(v("y"))]),
                         mul_nat(den_proj(v("x")), den_proj(v("y"))),
                     ],
                 ),
@@ -2017,10 +2019,10 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
                 "y",
                 rat(),
                 apps(
-                    c("Int.le"),
+                    c("Z.le"),
                     &[
-                        apps(c("Int.mul"), &[num_proj(v("x")), of_nat(den_proj(v("y")))]),
-                        apps(c("Int.mul"), &[num_proj(v("y")), of_nat(den_proj(v("x")))]),
+                        apps(c("Z.mul"), &[num_proj(v("x")), app(c("Z.ofNat"), den_proj(v("y")))]),
+                        apps(c("Z.mul"), &[num_proj(v("y")), app(c("Z.ofNat"), den_proj(v("x")))]),
                     ],
                 ),
             ),

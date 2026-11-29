@@ -7,6 +7,7 @@
 use crate::ast::*;
 use rigor_certificates::linarith::{nat_farkas_proof, NatIneq};
 use rigor_certificates::poly::{poly_identity_proof, PolyExpr};
+use rigor_certificates::real::rat_eqv_proof;
 use rigor_certificates::sat::{unsat_case_proof, Formula};
 use rigor_kernel::{lower, to_named, Context, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
@@ -1657,6 +1658,18 @@ impl Elab {
                 let lhs = nexpr_to_poly(&args[1], &vars)?;
                 let rhs = nexpr_to_poly(&args[2], &vars)?;
                 let proof = poly_identity_proof(&lhs, &rhs, &vars)?;
+                self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
+                self.set_assign(state, goal.id, proof);
+                state.refocus();
+                Ok(())
+            }
+            SolveKind::Rat => {
+                let (head, args) = spine(&goal.target);
+                match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Rat.eqv" => {}
+                    _ => return Err("solve rat: goal is not a Rat.eqv".into()),
+                }
+                let proof = rat_eqv_proof(&args[0], &args[1])?;
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();

@@ -31,6 +31,17 @@ theorem square_id (given x : Nat) : (x + 1) * (x + 1) = x * x + (x + x) + 1 := b
 }
 
 #[test]
+fn solve_rational_ring() {
+    verify_ok(
+        r#"
+module Demo
+theorem rat_add_comm (given x y : Rat) : Rat.eqv (x + y) (y + x) := by
+  solve rat
+"#,
+    );
+}
+
+#[test]
 fn induction_nat() {
     verify_ok(
         r#"

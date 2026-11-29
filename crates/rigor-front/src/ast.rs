@@ -84,6 +84,7 @@ pub enum HaveProof {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SolveKind {
     Poly,
+    Rat,
     Farkas(Vec<BigUint>),
     Sat,
 }

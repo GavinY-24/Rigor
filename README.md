@@ -89,6 +89,13 @@ zero and one constant sequences and proves `Real.eq Real.zero Real.zero`.
 analysis library: addition, multiplication, limits, and completeness still
 need their Cauchy-sequence correctness proofs.
 
+Rational arithmetic now uses a raw pair-of-naturals integer representation
+(`Z`) chosen for automation rather than sign-case proof scripts. The
+proof-producing `solve rat` tactic handles open rational semiring identities
+over `+`, `-`, and `*` stated with `Rat.eqv`; unlike an oracle, it returns a
+kernel-checkable proof term whose arithmetic obligations are discharged by the
+existing commutative-semiring normalizer.
+
 ## Conformance
 
 `crates/rigor-cli/tests/conformance.rs` is the must-pass list: the
