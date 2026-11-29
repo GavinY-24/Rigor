@@ -125,3 +125,53 @@ theorem nat_dist_add_left_cancel (given k a b : Nat) : nat_dist (k + a) (k + b) 
   calc
     Nat.sub (k + a) (k + b) + Nat.sub (k + b) (k + a) = Nat.sub a b + Nat.sub (k + b) (k + a) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (k + b) (k + a)) (Nat.sub (k + a) (k + b)) (Nat.sub a b) h1
     _ = Nat.sub a b + Nat.sub b a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a b + t) (Nat.sub (k + b) (k + a)) (Nat.sub b a) h2
+
+theorem nat_sub_add_right_cancel (given k a b : Nat) : Nat.sub (a + k) (b + k) = Nat.sub a b := by
+  induction k
+  case zero
+    calc
+      Nat.sub (a + 0) (b + 0) = Nat.sub a (b + 0) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (b + 0)) (a + 0) a (Nat.add_zero a)
+      _ = Nat.sub a b := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (b + 0) b (Nat.add_zero b)
+  case succ
+    calc
+      Nat.sub (a + Nat.succ n) (b + Nat.succ n) = Nat.sub (Nat.succ (a + n)) (b + Nat.succ n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (b + Nat.succ n)) (a + Nat.succ n) (Nat.succ (a + n)) (Nat.add_succ a n)
+      _ = Nat.sub (Nat.succ (a + n)) (Nat.succ (b + n)) := congrArg Nat Nat (fun (t : Nat) => Nat.sub (Nat.succ (a + n)) t) (b + Nat.succ n) (Nat.succ (b + n)) (Nat.add_succ b n)
+      _ = Nat.sub (a + n) (b + n) := nat_sub_succ_succ (a + n) (b + n)
+      _ = Nat.sub a b := ih_n
+
+theorem nat_dist_add_right_cancel (given k a b : Nat) : nat_dist (a + k) (b + k) = nat_dist a b := by
+  have h1 : Nat.sub (a + k) (b + k) = Nat.sub a b := nat_sub_add_right_cancel k a b
+  have h2 : Nat.sub (b + k) (a + k) = Nat.sub b a := nat_sub_add_right_cancel k b a
+  calc
+    Nat.sub (a + k) (b + k) + Nat.sub (b + k) (a + k) = Nat.sub a b + Nat.sub (b + k) (a + k) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (b + k) (a + k)) (Nat.sub (a + k) (b + k)) (Nat.sub a b) h1
+    _ = Nat.sub a b + Nat.sub b a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a b + t) (Nat.sub (b + k) (a + k)) (Nat.sub b a) h2
+
+theorem nat_dist_add_pairs (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m)) (nat_dist q m + nat_dist p n) := by
+  have htri : Nat.le (nat_dist (p + q) (n + m)) (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) := nat_dist_triangle (p + q) (p + m) (n + m)
+  have hfirst : nat_dist (p + q) (p + m) = nat_dist q m := nat_dist_add_left_cancel p q m
+  have hsecond : nat_dist (p + m) (n + m) = nat_dist p n := nat_dist_add_right_cancel m p n
+  have hsum : nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m) = nat_dist q m + nat_dist p n := by
+    calc
+      nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m) = nat_dist q m + nat_dist (p + m) (n + m) := congrArg Nat Nat (fun (t : Nat) => t + nat_dist (p + m) (n + m)) (nat_dist (p + q) (p + m)) (nat_dist q m) hfirst
+      _ = nat_dist q m + nat_dist p n := congrArg Nat Nat (fun (t : Nat) => nat_dist q m + t) (nat_dist (p + m) (n + m)) (nat_dist p n) hsecond
+  have hsumle : Nat.le (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) := nat_le_of_eq (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) hsum
+  exact Nat.le_trans (nat_dist (p + q) (n + m)) (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) htri hsumle
+
+theorem nat_le_add_zero_right (given a b : Nat) (assuming h : Nat.le a b) : Nat.le (a + 0) (b + 0) := by
+  have ha : Nat.le (a + 0) a := nat_le_of_eq (a + 0) a (Nat.add_zero a)
+  have hb : Nat.le b (b + 0) := nat_le_of_eq b (b + 0) (Eq.symm Nat (b + 0) b (Nat.add_zero b))
+  have hab : Nat.le (a + 0) b := Nat.le_trans (a + 0) a b ha h
+  exact Nat.le_trans (a + 0) b (b + 0) hab hb
+
+theorem nat_dist_add_pairs_zero_form (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) := by
+  exact nat_le_add_zero_right (nat_dist (p + q) (n + m)) (nat_dist q m + nat_dist p n) (nat_dist_add_pairs p q n m)
+
+theorem nat_dist_add_pairs_std_zero_form (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist p n + nat_dist q m) + 0) := by
+  have h : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) := nat_dist_add_pairs_zero_form p q n m
+  have hc : nat_dist q m + nat_dist p n = nat_dist p n + nat_dist q m := Nat.add_comm (nat_dist q m) (nat_dist p n)
+  have hc0 : (nat_dist q m + nat_dist p n) + 0 = (nat_dist p n + nat_dist q m) + 0 := congrArg Nat Nat (fun (t : Nat) => t + 0) (nat_dist q m + nat_dist p n) (nat_dist p n + nat_dist q m) hc
+  have hcle : Nat.le ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) := nat_le_of_eq ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) hc0
+  exact Nat.le_trans (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) h hcle
+
+theorem z_abs_add (given x y : Z) : Z.le (Z.abs (Z.add x y)) (Z.add (Z.abs x) (Z.abs y)) := by
+  exact nat_dist_add_pairs_std_zero_form x.pos y.pos x.neg y.neg
