@@ -253,6 +253,10 @@ theorem sub_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x - y) * (x - y)
   solve rat
 theorem abs_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.abs x) * (Rat.abs x)) := by
   solve rat
+theorem nat_add_cancel_right_ex (given a b c : Nat) (assuming h : (a + c) = (b + c)) : a = b := by
+  exact Nat.add_cancel_right a b c h
+theorem nat_add_le_cancel_right_ex (given a b c : Nat) (assuming h : Nat.le (a + c) (b + c)) : Nat.le a b := by
+  exact Nat.add_le_cancel_right a b c h
 theorem z_abs_neg (given x : Z) : Z.abs (Z.neg x) = Z.abs x := by
   exact Z.abs_neg x
 theorem rat_abs_neg (given x : Rat) : Rat.eqv (Rat.abs (Rat.neg x)) (Rat.abs x) := by

@@ -1098,6 +1098,48 @@ pub fn nat_le_of_eq(a: NExpr, b: NExpr, eq_proof: NExpr) -> NExpr {
 // ---------- Nat lemmas (all proved by recursor terms) ----------
 
 fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
+    // pred is the constructor inverse used to prove successor injectivity.
+    let pred_val = lam(
+        "n",
+        nat(),
+        nat_rec(
+            lam("_", nat(), nat()),
+            zero(),
+            lam("m", nat(), lam("_ih", nat(), v("m"))),
+            v("n"),
+        ),
+    );
+    add_def(k, "Nat.pred", pi("_", nat(), nat()), pred_val)?;
+
+    // succ_inj : ∀ a b, Eq (succ a) (succ b) -> Eq a b
+    let ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "h",
+                eq(nat(), succ(v("a")), succ(v("b"))),
+                eq(nat(), v("a"), v("b")),
+            ),
+        ),
+    );
+    let val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "h",
+                eq(nat(), succ(v("a")), succ(v("b"))),
+                nat_congr(c("Nat.pred"), v("h"), succ(v("a")), succ(v("b"))),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.succ_inj", ty, val)?;
+
     // add_zero : ∀ a, Eq Nat (a + 0) a
     let ty = pi("a", nat(), eq(nat(), add_nat(v("a"), zero()), v("a")));
     let val = lam(
@@ -1211,6 +1253,280 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
         ),
     );
     add_thm(k, "Nat.add_comm", ty, val)?;
+
+    // add_cancel_left : ∀ c a b, Eq (c + a) (c + b) -> Eq a b.
+    // Addition recurses on its first argument, so induction on c is direct.
+    let ty = pi(
+        "c",
+        nat(),
+        pi(
+            "a",
+            nat(),
+            pi(
+                "b",
+                nat(),
+                pi(
+                    "h",
+                    eq(nat(), add_nat(v("c"), v("a")), add_nat(v("c"), v("b"))),
+                    eq(nat(), v("a"), v("b")),
+                ),
+            ),
+        ),
+    );
+    let val = lam(
+        "c",
+        nat(),
+        nat_rec_prop(
+            lam(
+                "x",
+                nat(),
+                pi(
+                    "a",
+                    nat(),
+                    pi(
+                        "b",
+                        nat(),
+                        pi(
+                            "h",
+                            eq(nat(), add_nat(v("x"), v("a")), add_nat(v("x"), v("b"))),
+                            eq(nat(), v("a"), v("b")),
+                        ),
+                    ),
+                ),
+            ),
+            lam(
+                "a",
+                nat(),
+                lam(
+                    "b",
+                    nat(),
+                    lam(
+                        "h",
+                        eq(nat(), v("a"), v("b")),
+                        v("h"),
+                    ),
+                ),
+            ),
+            lam(
+                "n",
+                nat(),
+                lam(
+                    "ih",
+                    pi(
+                        "a",
+                        nat(),
+                        pi(
+                            "b",
+                            nat(),
+                            pi(
+                                "h",
+                                eq(nat(), add_nat(v("n"), v("a")), add_nat(v("n"), v("b"))),
+                                eq(nat(), v("a"), v("b")),
+                            ),
+                        ),
+                    ),
+                    lam(
+                        "a",
+                        nat(),
+                        lam(
+                            "b",
+                            nat(),
+                            lam(
+                                "h",
+                                eq(
+                                    nat(),
+                                    succ(add_nat(v("n"), v("a"))),
+                                    succ(add_nat(v("n"), v("b"))),
+                                ),
+                                apps(
+                                    v("ih"),
+                                    &[
+                                        v("a"),
+                                        v("b"),
+                                        apps(
+                                            c("Nat.succ_inj"),
+                                            &[add_nat(v("n"), v("a")), add_nat(v("n"), v("b")), v("h")],
+                                        ),
+                                    ],
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            v("c"),
+        ),
+    );
+    add_thm(k, "Nat.add_cancel_left", ty, val)?;
+
+    // add_cancel_right : ∀ a b c, Eq (a + c) (b + c) -> Eq a b
+    let ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "c",
+                nat(),
+                pi(
+                    "h",
+                    eq(nat(), add_nat(v("a"), v("c")), add_nat(v("b"), v("c"))),
+                    eq(nat(), v("a"), v("b")),
+                ),
+            ),
+        ),
+    );
+    let val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "c",
+                nat(),
+                lam(
+                    "h",
+                    eq(nat(), add_nat(v("a"), v("c")), add_nat(v("b"), v("c"))),
+                    {
+                        let ac = add_nat(v("a"), v("c"));
+                        let bc = add_nat(v("b"), v("c"));
+                        let ca = add_nat(v("c"), v("a"));
+                        let cb = add_nat(v("c"), v("b"));
+                        let comm_a = apps(c("Nat.add_comm"), &[v("a"), v("c")]);
+                        let comm_b = apps(c("Nat.add_comm"), &[v("b"), v("c")]);
+                        let left_to_ac = nat_symm(comm_a, ac.clone(), ca.clone());
+                        let ca_to_bc = nat_trans(left_to_ac, v("h"), ca.clone(), ac, bc.clone());
+                        let ca_to_cb = nat_trans(ca_to_bc, comm_b, ca.clone(), bc, cb);
+                        apps(
+                            c("Nat.add_cancel_left"),
+                            &[v("c"), v("a"), v("b"), ca_to_cb],
+                        )
+                    },
+                ),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.add_cancel_right", ty, val)?;
+
+    // le_exists : ∀ a b, le a b -> ∃ k, Eq b (a + k).
+    // This positive elimination of the order proof is the witness form used
+    // for cancellation and order transport; it avoids inversion entirely.
+    let le = |x: NExpr, y: NExpr| apps(c("Nat.le"), &[x, y]);
+    let ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "h",
+                le(v("a"), v("b")),
+                {
+                    let pred = lam(
+                        "k",
+                        nat(),
+                        eq(nat(), v("b"), add_nat(v("a"), v("k"))),
+                    );
+                    apps(cl("Exists", vec![u_succ(u0())]), &[nat(), pred])
+                },
+            ),
+        ),
+    );
+    let exists_for = |a: NExpr, bound: NExpr| {
+        let pred = lam(
+            "k",
+            nat(),
+            eq(nat(), bound, add_nat(a.clone(), v("k"))),
+        );
+        (apps(cl("Exists", vec![u_succ(u0())]), &[nat(), pred.clone()]), pred)
+    };
+    let val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "h",
+                le(v("a"), v("b")),
+                {
+                    let motive = lam(
+                        "m",
+                        nat(),
+                        lam(
+                            "_h",
+                            le(v("a"), v("m")),
+                            exists_for(v("a"), v("m")).0,
+                        ),
+                    );
+                    let (base_exists, base_pred) = exists_for(v("a"), v("a"));
+                    let base_eq = nat_symm(
+                        apps(c("Nat.add_zero"), &[v("a")]),
+                        add_nat(v("a"), zero()),
+                        v("a"),
+                    );
+                    let base = apps(
+                        cl("Exists.intro", vec![u_succ(u0())]),
+                        &[nat(), base_pred, zero(), base_eq],
+                    );
+                    let step = lam(
+                        "m",
+                        nat(),
+                        lam(
+                            "_h",
+                            le(v("a"), v("m")),
+                            lam(
+                                "ih",
+                                exists_for(v("a"), v("m")).0,
+                                {
+                                    let (old_exists, old_pred) = exists_for(v("a"), v("m"));
+                                    let (step_exists, step_pred) = exists_for(v("a"), succ(v("m")));
+                                    let aw = add_nat(v("a"), v("w"));
+                                    let succ_aw = succ(aw.clone());
+                                    let a_succ_w = add_nat(v("a"), succ(v("w")));
+                                    let hsucc = nat_congr_succ(v("hk"), v("m"), aw.clone());
+                                    let add_succ_proof = apps(c("Nat.add_succ"), &[v("a"), v("w")]);
+                                    let succ_to_target = nat_symm(add_succ_proof, a_succ_w.clone(), succ_aw.clone());
+                                    let eq_target = nat_trans(
+                                        hsucc,
+                                        succ_to_target,
+                                        succ(v("m")),
+                                        succ_aw,
+                                        a_succ_w,
+                                    );
+                                    let witness = apps(
+                                        cl("Exists.intro", vec![u_succ(u0())]),
+                                        &[nat(), step_pred, succ(v("w")), eq_target],
+                                    );
+                                    let minor = lam(
+                                        "w",
+                                        nat(),
+                                        lam(
+                                            "hk",
+                                            app(old_pred.clone(), v("w")),
+                                            witness,
+                                        ),
+                                    );
+                                    let elim_motive = lam("_witness", old_exists, step_exists);
+                                    apps(
+                                        cl("Exists.rec", vec![u_succ(u0()), u0()]),
+                                        &[nat(), old_pred, elim_motive, minor, v("ih")],
+                                    )
+                                },
+                            ),
+                        ),
+                    );
+                    apps(
+                        cl("Nat.le.rec", vec![u0()]),
+                        &[v("a"), motive, base, step, v("b"), v("h")],
+                    )
+                },
+            ),
+        ),
+    );
+    add_thm(k, "Nat.le_exists", ty, val)?;
 
     // add_assoc : ∀ a b c, Eq ((a + b) + c) (a + (b + c))
     let ty = pi(
@@ -1917,6 +2233,108 @@ fn add_nat_lemmas(k: &mut Kernel) -> Result<(), String> {
         ),
     );
     add_thm(k, "Nat.le_add_right", ty, val)?;
+
+    // add_le_cancel_right : ∀ a b c, le (a + c) (b + c) -> le a b.
+    // Extract the additive witness of the hypothesis, cancel c using the
+    // equality form above, then transport le a (a+k) along b = a+k.
+    let le = |x: NExpr, y: NExpr| apps(c("Nat.le"), &[x, y]);
+    let ty = pi(
+        "a",
+        nat(),
+        pi(
+            "b",
+            nat(),
+            pi(
+                "c",
+                nat(),
+                pi(
+                    "h",
+                    le(add_nat(v("a"), v("c")), add_nat(v("b"), v("c"))),
+                    le(v("a"), v("b")),
+                ),
+            ),
+        ),
+    );
+    let val = lam(
+        "a",
+        nat(),
+        lam(
+            "b",
+            nat(),
+            lam(
+                "c",
+                nat(),
+                lam(
+                    "h",
+                    le(add_nat(v("a"), v("c")), add_nat(v("b"), v("c"))),
+                    {
+                        use crate::poly::{poly_identity_proof, PolyExpr as P};
+                        let ac = add_nat(v("a"), v("c"));
+                        let bc = add_nat(v("b"), v("c"));
+                        let hpred = lam(
+                            "k",
+                            nat(),
+                            eq(nat(), bc.clone(), add_nat(ac.clone(), v("k"))),
+                        );
+                        let hexists_ty = apps(cl("Exists", vec![u_succ(u0())]), &[nat(), hpred.clone()]);
+                        let hw = apps(
+                            c("Nat.le_exists"),
+                            &[ac.clone(), bc.clone(), v("h")],
+                        );
+                        let ack = add_nat(ac.clone(), v("k"));
+                        let akc = add_nat(add_nat(v("a"), v("k")), v("c"));
+                        let vars = vec!["a".to_string(), "c".to_string(), "k".to_string()];
+                        let lp = P::add(P::add(P::var(0), P::var(1)), P::var(2));
+                        let rp = P::add(P::add(P::var(0), P::var(2)), P::var(1));
+                        let rearr = poly_identity_proof(&lp, &rp, &vars)
+                            .expect("fixed cancellation rearrangement must normalize");
+                        let bc_to_akc = nat_trans(v("hk"), rearr, bc.clone(), ack, akc.clone());
+                        let b_eq_ak = apps(
+                            c("Nat.add_cancel_right"),
+                            &[v("b"), add_nat(v("a"), v("k")), v("c"), bc_to_akc],
+                        );
+                        let ak_eq_b = nat_symm(
+                            b_eq_ak,
+                            v("b"),
+                            add_nat(v("a"), v("k")),
+                        );
+                        let transport_motive = lam(
+                            "m",
+                            nat(),
+                            lam("_heq", eq(nat(), add_nat(v("a"), v("k")), v("m")), le(v("a"), v("m"))),
+                        );
+                        let transported = apps(
+                            cl("Eq.rec", vec![u_succ(u0()), u0()]),
+                            &[
+                                nat(),
+                                add_nat(v("a"), v("k")),
+                                transport_motive,
+                                apps(c("Nat.le_add_right"), &[v("a"), v("k")]),
+                                v("b"),
+                                ak_eq_b,
+                            ],
+                        );
+                        let minor = lam(
+                            "k",
+                            nat(),
+                            lam(
+                                "hk",
+                                app(hpred.clone(), v("k")),
+                                transported,
+                            ),
+                        );
+                        let elim_motive = lam("_witness", hexists_ty.clone(), le(v("a"), v("b")));
+                        apps(
+                            cl("Exists.rec", vec![u_succ(u0()), u0()]),
+                            &[nat(), hpred, elim_motive, minor, hw],
+                        )
+                    },
+                ),
+            ),
+        ),
+    );
+    add_thm(k, "Nat.add_le_cancel_right", ty, val)?;
+
 
     // one_le_mul : ∀ a b, le 1 a -> le 1 b -> le 1 (a*b).
     // Chain: 1 <= a = a*1 <= a*b, using multiplication monotonicity in the
