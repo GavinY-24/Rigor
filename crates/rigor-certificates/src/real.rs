@@ -612,7 +612,15 @@ impl RatEncode {
                     }
                     return Ok(match qpoly_closed_inv(&b) {
                         Some(inv) => a.mul(inv),
-                        None => self.rat_opaque(e),
+                        None => {
+                            // `div` is definitionally `mul x (inv y)`. Keep
+                            // that exact reciprocal subterm opaque rather than
+                            // opaquely encoding the whole division, so the same
+                            // polynomial represents both spellings.
+                            let inv_expr = app(c("Rat.inv"), args[1].clone());
+                            let inv = self.rat_opaque(&inv_expr);
+                            a.mul(inv)
+                        }
                     });
                 }
                 _ => {}
