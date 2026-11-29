@@ -457,3 +457,29 @@ theorem nat_mul_le_cancel_left_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (k
       _ = 0 := hzsub
   have hzab : Nat.sub a b = 0 := nat_mul_eq_zero_of_pos k (Nat.sub a b) hk hz
   exact nat_le_of_sub_eq_zero a b hzab
+
+
+theorem nat_mul_le_cancel_right_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (a * k) (b * k) -> Nat.le a b := by
+  intro hk
+  intro h
+  have hca : k * a = a * k := Nat.mul_comm k a
+  have hcb : k * b = b * k := Nat.mul_comm k b
+  have hleftinput : Nat.le (k * a) (b * k) := nat_le_eq_congr_left (a * k) (k * a) (b * k) (Eq.symm Nat (k * a) (a * k) hca) h
+  have hleft : Nat.le (k * a) (k * b) := nat_le_eq_congr_right (b * k) (k * b) (k * a) (Eq.symm Nat (k * b) (b * k) hcb) hleftinput
+  exact nat_mul_le_cancel_left_pos k a b hk hleft
+
+theorem z_le_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.le (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) -> Z.le x y := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro hk
+      intro h
+      have hmessy : Nat.le ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) := h
+      have hl : (pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k) = (pos + neg'1) * k := by
+        solve poly
+      have hr : (pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k) = (pos'1 + neg) * k := by
+        solve poly
+      have hfact : Nat.le ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) := nat_le_eq_congr_left ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) hl hmessy
+      have hfact2 : Nat.le ((pos + neg'1) * k) ((pos'1 + neg) * k) := nat_le_eq_congr_right ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos'1 + neg) * k) ((pos + neg'1) * k) hr hfact
+      exact nat_mul_le_cancel_right_pos k (pos + neg'1) (pos'1 + neg) hk hfact2
