@@ -431,6 +431,9 @@ impl ProofState {
 fn surface_level(scope: &[String], name: &str) -> Result<Level, String> {
     if name.chars().all(|c| c.is_ascii_digit()) {
         let n: u32 = name.parse().map_err(|_| format!("universe level '{name}' is too large"))?;
+        if n > 1024 {
+            return Err(format!("concrete universe level '{name}' exceeds the supported maximum of 1024"));
+        }
         let mut l = Level::Zero;
         for _ in 0..n {
             l = Level::Succ(Box::new(l));
