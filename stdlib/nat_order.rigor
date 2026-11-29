@@ -615,3 +615,9 @@ theorem z_lt_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le
         solve poly
       have hm1 : Nat.le ((pos + 1) + neg'1) (pos'1 + neg) := nat_le_eq_congr_left (Nat.succ (pos + neg'1)) ((pos + 1) + neg'1) (pos'1 + neg) htl hcore
       exact nat_le_eq_congr_right (pos'1 + neg) (pos'1 + (neg + 0)) ((pos + 1) + neg'1) htr hm1
+
+theorem z_lt_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.lt a b -> Z.lt a c := by
+  intro heq
+  intro hlt
+  have hbc : Z.le b c := z_le_of_eqv b c heq
+  exact z_lt_le_trans a b c hlt hbc

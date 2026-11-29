@@ -131,3 +131,33 @@ theorem rat_le_eqv_congr_left (given x y z : Rat) : Rat.valid x -> Rat.valid y -
   intro hle
   have hyx : Rat.le y x := rat_le_of_eqv y x (rat_eqv_symm x y heq)
   exact rat_le_trans_valid y x z hvy hvx hvz hyx hle
+
+theorem z_rat_lt_trans_core (given a b c : Z) (given A B C : Nat) : Nat.le 1 A -> Nat.le 1 B -> Nat.le 1 C -> Z.lt (Z.mul a (Z.ofNat B)) (Z.mul b (Z.ofNat A)) -> Z.lt (Z.mul b (Z.ofNat C)) (Z.mul c (Z.ofNat B)) -> Z.lt (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A)) := by
+  intro hvA
+  intro hvB
+  intro hvC
+  intro h1
+  intro h2
+  have hs1 : Z.lt (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat C)) := z_lt_mul_ofNat_right_pos (Z.mul a (Z.ofNat B)) (Z.mul b (Z.ofNat A)) C hvC h1
+  have hs2 : Z.lt (Z.mul (Z.mul b (Z.ofNat C)) (Z.ofNat A)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) := z_lt_mul_ofNat_right_pos (Z.mul b (Z.ofNat C)) (Z.mul c (Z.ofNat B)) A hvA h2
+  have hmid_eq : Z.eqv (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat C)) (Z.ofNat A)) := by
+    solve z
+  have hs1r : Z.lt (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat C)) (Z.ofNat A)) := z_lt_eqv_congr_right (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat A)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat C)) (Z.ofNat A)) hmid_eq hs1
+  have hchain : Z.lt (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) := z_lt_trans (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul b (Z.ofNat C)) (Z.ofNat A)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) hs1r hs2
+  have hl_eq : Z.eqv (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul a (Z.ofNat C)) (Z.ofNat B)) := by
+    solve z
+  have hr_eq : Z.eqv (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) (Z.mul (Z.mul c (Z.ofNat A)) (Z.ofNat B)) := by
+    solve z
+  have hleft : Z.lt (Z.mul (Z.mul a (Z.ofNat C)) (Z.ofNat B)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) := Z.lt_congr_left (Z.mul (Z.mul a (Z.ofNat B)) (Z.ofNat C)) (Z.mul (Z.mul a (Z.ofNat C)) (Z.ofNat B)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) hl_eq hchain
+  have hscaled : Z.lt (Z.mul (Z.mul a (Z.ofNat C)) (Z.ofNat B)) (Z.mul (Z.mul c (Z.ofNat A)) (Z.ofNat B)) := z_lt_eqv_congr_right (Z.mul (Z.mul a (Z.ofNat C)) (Z.ofNat B)) (Z.mul (Z.mul c (Z.ofNat B)) (Z.ofNat A)) (Z.mul (Z.mul c (Z.ofNat A)) (Z.ofNat B)) hr_eq hleft
+  exact z_lt_mul_ofNat_right_cancel_pos (Z.mul a (Z.ofNat C)) (Z.mul c (Z.ofNat A)) B hvB hscaled
+
+theorem rat_lt_trans_valid (given x y z : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid z -> Rat.lt x y -> Rat.lt y z -> Rat.lt x z := by
+  intro hvx
+  intro hvy
+  intro hvz
+  intro h1
+  intro h2
+  have hi1 : Z.lt (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)) := h1
+  have hi2 : Z.lt (Z.mul y.num (Z.ofNat z.den)) (Z.mul z.num (Z.ofNat y.den)) := h2
+  exact z_rat_lt_trans_core x.num y.num z.num x.den y.den z.den hvx hvy hvz hi1 hi2
