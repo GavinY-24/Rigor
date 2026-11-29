@@ -462,6 +462,15 @@ impl RatEncode {
             }
         }
     }
+    fn rat_opaque(&mut self, e: &NExpr) -> QPoly {
+        let num = NExpr::Proj("Rat".to_string(), 0, Box::new(e.clone()));
+        let den = NExpr::Proj("Rat".to_string(), 1, Box::new(e.clone()));
+        QPoly {
+            num: self.z(&num).unwrap_or_else(|_| ZPoly::oversized()),
+            den: self.atom(&den),
+        }
+    }
+
     fn z_abs_encoded(&mut self, x: &ZPoly) -> ZPoly {
         if x.too_large {
             return ZPoly::oversized();
@@ -575,27 +584,28 @@ impl RatEncode {
                 }
                 ("Rat.inv", 1) => {
                     let a = self.rat(&args[0])?;
-                    return qpoly_closed_inv(&a).ok_or_else(|| {
-                        String::from("solve rat: inverse is supported only for nonzero closed rational terms")
+                    return Ok(match qpoly_closed_inv(&a) {
+                        Some(inv) => inv,
+                        // A symbolic reciprocal is a stuck sign recursor. It is
+                        // still sound to treat the whole projected term
+                        // opaquely; doing so proves identities which do not
+                        // need to evaluate the reciprocal without guessing its
+                        // sign or nonzeroness.
+                        None => self.rat_opaque(e),
                     });
                 }
                 ("Rat.div", 2) => {
                     let a = self.rat(&args[0])?;
                     let b = self.rat(&args[1])?;
-                    let inv = qpoly_closed_inv(&b).ok_or_else(|| {
-                        String::from("solve rat: division is supported only by nonzero closed rational terms")
-                    })?;
-                    return Ok(a.mul(inv));
+                    return Ok(match qpoly_closed_inv(&b) {
+                        Some(inv) => a.mul(inv),
+                        None => self.rat_opaque(e),
+                    });
                 }
                 _ => {}
             }
         }
-        let num = NExpr::Proj("Rat".to_string(), 0, Box::new(e.clone()));
-        let den = NExpr::Proj("Rat".to_string(), 1, Box::new(e.clone()));
-        Ok(QPoly {
-            num: self.z(&num)?,
-            den: self.atom(&den),
-        })
+        Ok(self.rat_opaque(e))
     }
 }
 
