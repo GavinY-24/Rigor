@@ -201,6 +201,15 @@ fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, 
             .map(|m| m.trim().to_string())
             .unwrap_or_default()
     }
+    let mut supplied_modules: std::collections::HashSet<String> = Default::default();
+    for f in paths {
+        if let Ok(src) = read_text(f) {
+            let name = module_of(&src);
+            if !name.is_empty() {
+                supplied_modules.insert(name);
+            }
+        }
+    }
     let mut stack: Vec<String> = paths.to_vec();
     while let Some(f) = stack.pop() {
         let src = read_text(&f)?;
@@ -212,7 +221,7 @@ fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, 
             loaded_modules.insert(name.clone());
         }
         for dep in module_imports(&src) {
-            if loaded_modules.contains(&dep) {
+            if loaded_modules.contains(&dep) || supplied_modules.contains(&dep) {
                 continue;
             }
             if let Some(path) = find_stdlib_module(&dep) {
