@@ -590,3 +590,28 @@ theorem nat_mul_lt_cancel_right_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (
   have hfactpos : Nat.le 1 (k * Nat.sub b a) := nat_le_eq_congr_right (Nat.sub (b * k) (a * k)) (k * Nat.sub b a) 1 hd2r hsubpos
   have hbapos : Nat.le 1 (Nat.sub b a) := nat_pos_of_mul_pos k (Nat.sub b a) hk hfactpos
   exact nat_le_succ_of_sub_pos a b hbapos
+
+theorem z_lt_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.lt (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) -> Z.lt x y := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro hk
+      intro h
+      have hmessy : Nat.le (((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k)) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) := h
+      have hl : ((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k) = (pos + neg'1) * k + 1 := by
+        solve poly
+      have hr : (pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0) = (pos'1 + neg) * k := by
+        solve poly
+      have hfact : Nat.le ((pos + neg'1) * k + 1) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) := nat_le_eq_congr_left (((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k)) ((pos + neg'1) * k + 1) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) hl hmessy
+      have hfact2 : Nat.le ((pos + neg'1) * k + 1) ((pos'1 + neg) * k) := nat_le_eq_congr_right ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) ((pos'1 + neg) * k) ((pos + neg'1) * k + 1) hr hfact
+      have hcore : Nat.le (Nat.succ (pos + neg'1)) (pos'1 + neg) := nat_mul_lt_cancel_right_pos k (pos + neg'1) (pos'1 + neg) hk hfact2
+      have hone : (pos + neg'1) + 1 = Nat.succ (pos + neg'1) := nat_add_one_right (pos + neg'1)
+      have honer : Nat.succ (pos + neg'1) = (pos + neg'1) + 1 := Eq.symm Nat ((pos + neg'1) + 1) (Nat.succ (pos + neg'1)) hone
+      have htl0 : (pos + neg'1) + 1 = (pos + 1) + neg'1 := by
+        solve poly
+      have htl : Nat.succ (pos + neg'1) = (pos + 1) + neg'1 := Eq.trans Nat (Nat.succ (pos + neg'1)) ((pos + neg'1) + 1) ((pos + 1) + neg'1) honer htl0
+      have htr : pos'1 + neg = pos'1 + (neg + 0) := by
+        solve poly
+      have hm1 : Nat.le ((pos + 1) + neg'1) (pos'1 + neg) := nat_le_eq_congr_left (Nat.succ (pos + neg'1)) ((pos + 1) + neg'1) (pos'1 + neg) htl hcore
+      exact nat_le_eq_congr_right (pos'1 + neg) (pos'1 + (neg + 0)) ((pos + 1) + neg'1) htr hm1
