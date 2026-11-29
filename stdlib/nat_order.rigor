@@ -109,3 +109,19 @@ theorem nat_dist_triangle (given x y z : Nat) : Nat.le (nat_dist x z) (nat_dist 
   have hperm : (Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x) = (Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y) := nat_add4_outer_swap (Nat.sub x y) (Nat.sub y z) (Nat.sub z y) (Nat.sub y x)
   have hpermle : Nat.le ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) := nat_le_of_eq ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hperm
   exact Nat.le_trans (Nat.sub x z + Nat.sub z x) ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hadd hpermle
+
+theorem nat_sub_add_left_cancel (given k a b : Nat) : Nat.sub (k + a) (k + b) = Nat.sub a b := by
+  induction k
+  case zero
+    trivial
+  case succ
+    calc
+      Nat.sub (Nat.succ n + a) (Nat.succ n + b) = Nat.sub (n + a) (n + b) := nat_sub_succ_succ (n + a) (n + b)
+      _ = Nat.sub a b := ih_n
+
+theorem nat_dist_add_left_cancel (given k a b : Nat) : nat_dist (k + a) (k + b) = nat_dist a b := by
+  have h1 : Nat.sub (k + a) (k + b) = Nat.sub a b := nat_sub_add_left_cancel k a b
+  have h2 : Nat.sub (k + b) (k + a) = Nat.sub b a := nat_sub_add_left_cancel k b a
+  calc
+    Nat.sub (k + a) (k + b) + Nat.sub (k + b) (k + a) = Nat.sub a b + Nat.sub (k + b) (k + a) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (k + b) (k + a)) (Nat.sub (k + a) (k + b)) (Nat.sub a b) h1
+    _ = Nat.sub a b + Nat.sub b a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a b + t) (Nat.sub (k + b) (k + a)) (Nat.sub b a) h2
