@@ -390,3 +390,18 @@ theorem z_le_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.le a b -> Z.le a
   intro hle
   have hbc : Z.le b c := z_le_of_eqv b c heq
   exact z_le_trans a b c hle hbc
+
+theorem zle_ofNat (given m n : Nat) : Nat.le m n -> Z.le (Z.ofNat m) (Z.ofNat n) := by
+  intro h
+  exact nat_le_add_zero_right m n h
+
+theorem z_lt_mul_ofNat_right_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.lt x y -> Z.lt (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := by
+  intro hk
+  intro h
+  have hscale : Z.le (Z.mul (Z.add x Z.one) (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := z_le_mul_ofNat_right (Z.add x Z.one) y k h
+  have hkz : Z.le (Z.ofNat 1) (Z.ofNat k) := zle_ofNat 1 k hk
+  have hbase : Z.le (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) := z_add_le_add (Z.mul x (Z.ofNat k)) (Z.mul x (Z.ofNat k)) (Z.ofNat 1) (Z.ofNat k) (Z.le_refl (Z.mul x (Z.ofNat k))) hkz
+  have hcommute : Z.eqv (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) := by
+    solve z
+  have hstep : Z.le (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) := z_le_eqv_congr_right (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) hcommute hbase
+  exact z_le_trans (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) (Z.mul y (Z.ofNat k)) hstep hscale
