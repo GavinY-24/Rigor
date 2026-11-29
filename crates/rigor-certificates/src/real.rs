@@ -144,6 +144,13 @@ struct QPoly {
     den: PolyExpr,
 }
 impl QPoly {
+    fn oversized() -> Self {
+        QPoly {
+            num: ZPoly::oversized(),
+            den: pk(1),
+        }
+    }
+
     fn add(self, other: Self) -> Self {
         let left = self.num.clone().mul(ZPoly::of_nat(other.den.clone()));
         let right = other.num.clone().mul(ZPoly::of_nat(self.den.clone()));
@@ -584,6 +591,9 @@ impl RatEncode {
                 }
                 ("Rat.inv", 1) => {
                     let a = self.rat(&args[0])?;
+                    if a.num.too_large {
+                        return Ok(QPoly::oversized());
+                    }
                     return Ok(match qpoly_closed_inv(&a) {
                         Some(inv) => inv,
                         // A symbolic reciprocal is a stuck sign recursor. It is
@@ -597,6 +607,9 @@ impl RatEncode {
                 ("Rat.div", 2) => {
                     let a = self.rat(&args[0])?;
                     let b = self.rat(&args[1])?;
+                    if a.num.too_large || b.num.too_large {
+                        return Ok(QPoly::oversized());
+                    }
                     return Ok(match qpoly_closed_inv(&b) {
                         Some(inv) => a.mul(inv),
                         None => self.rat_opaque(e),

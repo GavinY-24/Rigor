@@ -296,6 +296,18 @@ theorem abs_oversized (given x : Z) : Rat.eqv (Rat.abs (Rat.mk {factor} 1) + Rat
         Err(err) => err,
     };
     assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
+
+    let src = format!(
+        "module Demo
+theorem inv_oversized (given x : Z) : Rat.eqv (Rat.inv (Rat.mk {factor} 1) + Rat.zero) (Rat.inv (Rat.mk {factor} 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized reciprocal expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
 }
 
 #[test]
