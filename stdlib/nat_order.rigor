@@ -250,3 +250,41 @@ theorem nat_dist_mul_left (given k p n : Nat) : nat_dist (k * p) (k * n) = k * n
   calc
     Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + k * Nat.sub n p := hsum
     _ = k * (Nat.sub p n + Nat.sub n p) := Eq.symm Nat (k * (Nat.sub p n + Nat.sub n p)) (k * Nat.sub p n + k * Nat.sub n p) (Nat.mul_add k (Nat.sub p n) (Nat.sub n p))
+
+theorem nat_dist_congr (given a b c d : Nat) (assuming hab : a = b) (assuming hcd : c = d) : nat_dist a c = nat_dist b d := by
+  calc
+    nat_dist a c = nat_dist b c := congrArg Nat Nat (fun (t : Nat) => nat_dist t c) a b hab
+    _ = nat_dist b d := congrArg Nat Nat (fun (t : Nat) => nat_dist b t) c d hcd
+
+theorem z_mk_congr (given p1 p2 n1 n2 : Nat) (assuming hp : p1 = p2) (assuming hn : n1 = n2) : Z.mk p1 n1 = Z.mk p2 n2 := by
+  calc
+    Z.mk p1 n1 = Z.mk p2 n1 := congrArg Nat Z (fun (t : Nat) => Z.mk t n1) p1 p2 hp
+    _ = Z.mk p2 n2 := congrArg Nat Z (fun (t : Nat) => Z.mk p2 t) n1 n2 hn
+
+theorem z_abs_mul_ofNat (given x : Z) (given k : Nat) : Z.abs (Z.mul x (Z.ofNat k)) = Z.mul (Z.abs x) (Z.ofNat k) := by
+  cases x
+  case mk
+    have hp0 : (pos * k + neg * 0) = k * pos := by
+      solve poly
+    have hn0 : (pos * 0 + neg * k) = k * neg := by
+      solve poly
+    have hdc : nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = nat_dist (k * pos) (k * neg) := nat_dist_congr (pos * k + neg * 0) (k * pos) (pos * 0 + neg * k) (k * neg) hp0 hn0
+    have hds : nat_dist (k * pos) (k * neg) = k * nat_dist pos neg := nat_dist_mul_left k pos neg
+    have hcomm : k * nat_dist pos neg = (nat_dist pos neg) * k + 0 * 0 := by
+      calc
+        k * nat_dist pos neg = (nat_dist pos neg) * k := Nat.mul_comm k (nat_dist pos neg)
+        _ = (nat_dist pos neg) * k + 0 := Eq.symm Nat ((nat_dist pos neg) * k + 0) ((nat_dist pos neg) * k) (Nat.add_zero ((nat_dist pos neg) * k))
+    have hpos : nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = (nat_dist pos neg) * k + 0 * 0 := by
+      calc
+        nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = nat_dist (k * pos) (k * neg) := hdc
+        _ = k * nat_dist pos neg := hds
+        _ = (nat_dist pos neg) * k + 0 * 0 := hcomm
+    have hzleft : (nat_dist pos neg) * 0 + 0 = 0 := by
+      calc
+        (nat_dist pos neg) * 0 + 0 = 0 + 0 := congrArg Nat Nat (fun (t : Nat) => t + 0) ((nat_dist pos neg) * 0) 0 (Nat.mul_zero (nat_dist pos neg))
+        _ = 0 := Eq.refl Nat 0
+    have hneg : 0 = (nat_dist pos neg) * 0 + 0 * k := by
+      calc
+        0 = (nat_dist pos neg) * 0 + 0 := Eq.symm Nat ((nat_dist pos neg) * 0 + 0) 0 hzleft
+        _ = (nat_dist pos neg) * 0 + 0 * k := Eq.refl Nat ((nat_dist pos neg) * 0 + 0)
+    exact z_mk_congr (nat_dist (pos * k + neg * 0) (pos * 0 + neg * k)) ((nat_dist pos neg) * k + 0 * 0) 0 ((nat_dist pos neg) * 0 + 0 * k) hpos hneg
