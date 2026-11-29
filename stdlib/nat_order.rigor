@@ -405,3 +405,55 @@ theorem z_lt_mul_ofNat_right_pos (given x y : Z) (given k : Nat) : Nat.le 1 k ->
     solve z
   have hstep : Z.le (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) := z_le_eqv_congr_right (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) hcommute hbase
   exact z_le_trans (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) (Z.mul y (Z.ofNat k)) hstep hscale
+
+theorem nat_add_eq_zero_left (given a b : Nat) : a + b = 0 -> a = 0 := by
+  intro h
+  have hsub : Nat.sub (a + b) b = a := nat_sub_add_cancel a b
+  have hz : Nat.sub (a + b) b = 0 := by
+    calc
+      Nat.sub (a + b) b = Nat.sub 0 b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b) (a + b) 0 h
+      _ = 0 := nat_sub_eq_zero_of_le 0 b (Nat.zero_le b)
+  calc
+    a = Nat.sub (a + b) b := Eq.symm Nat (Nat.sub (a + b) b) a hsub
+    _ = 0 := hz
+
+theorem nat_mul_eq_zero_of_pos (given k z : Nat) : Nat.le 1 k -> k * z = 0 -> z = 0 := by
+  intro hk
+  intro hz
+  have hw : Exists Nat (fun (w : Nat) => k = 1 + w) := Nat.le_exists 1 k hk
+  cases hw
+  case intro
+    have hm : k * z = (1 + w) * z := congrArg Nat Nat (fun (t : Nat) => t * z) k (1 + w) h
+    have hzz0 : (1 + w) * z = 0 := by
+      calc
+        (1 + w) * z = k * z := Eq.symm Nat (k * z) ((1 + w) * z) hm
+        _ = 0 := hz
+    have hzz : z + w * z = 0 := hzz0
+    exact nat_add_eq_zero_left z (w * z) hzz
+
+theorem nat_le_of_sub_eq_zero (given a b : Nat) : Nat.sub a b = 0 -> Nat.le a b := by
+  intro hz
+  have ht : Or (Nat.le a b) (Nat.le b a) := Nat.le_total a b
+  cases ht
+  case inl
+    exact h
+  case inr
+    have hsum : Nat.sub a b + b = a := nat_sub_add_of_le a b h
+    have hzero : 0 + b = a := by
+      calc
+        0 + b = Nat.sub a b + b := congrArg Nat Nat (fun (t : Nat) => t + b) 0 (Nat.sub a b) (Eq.symm Nat (Nat.sub a b) 0 hz)
+        _ = a := hsum
+    have hba : b = a := hzero
+    exact nat_le_of_eq a b (Eq.symm Nat b a hba)
+
+theorem nat_mul_le_cancel_left_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (k * a) (k * b) -> Nat.le a b := by
+  intro hk
+  intro h
+  have hzsub : Nat.sub (k * a) (k * b) = 0 := nat_sub_eq_zero_of_le (k * a) (k * b) h
+  have hd : k * Nat.sub a b = Nat.sub (k * a) (k * b) := nat_mul_sub_distrib k a b
+  have hz : k * Nat.sub a b = 0 := by
+    calc
+      k * Nat.sub a b = Nat.sub (k * a) (k * b) := hd
+      _ = 0 := hzsub
+  have hzab : Nat.sub a b = 0 := nat_mul_eq_zero_of_pos k (Nat.sub a b) hk hz
+  exact nat_le_of_sub_eq_zero a b hzab
