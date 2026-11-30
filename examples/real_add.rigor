@@ -1,0 +1,8 @@
+module Examples.RealAdd
+import Rigor.RealAdd
+
+theorem real_add_bundled_cauchy (given x y : Real) : Real.isCauchy (Real.add x y).seq := by
+  exact (Real.add x y).cauchy
+
+theorem real_add_zero_cauchy (given x : Real) : Real.isCauchy (Real.add x Real.zero).seq := by
+  exact (Real.add x Real.zero).cauchy
