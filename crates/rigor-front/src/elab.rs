@@ -2188,6 +2188,20 @@ pub fn unify(pat: &NExpr, tgt: &NExpr, mvars: &HashSet<String>, subst_map: &mut 
             }
             _ => false,
         },
+        NExpr::Let(n, t, v, b) => match tgt {
+            NExpr::Let(n2, t2, v2, b2) => {
+                if !unify(t, t2, mvars, subst_map) || !unify(v, v2, mvars, subst_map) {
+                    return false;
+                }
+                let b2r = subst(b2, n2, &NExpr::var(n));
+                unify(b, &b2r, mvars, subst_map)
+            }
+            _ => false,
+        },
+        NExpr::Proj(s1, i1, x1) => match tgt {
+            NExpr::Proj(s2, i2, x2) => s1 == s2 && i1 == i2 && unify(x1, x2, mvars, subst_map),
+            _ => false,
+        },
         NExpr::Const(n1, l1) => match tgt {
             NExpr::Const(n2, l2) => n1 == n2 && l1 == l2,
             _ => false,

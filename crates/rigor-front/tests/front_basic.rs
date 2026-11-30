@@ -476,6 +476,10 @@ theorem use_depcoll (given x : Nat) : (let x_x1 := x in x_x1 = x) -> x = x := by
   intro h
   apply depcoll
   exact h
+theorem letconcl (given x : Nat) : (let x_x1 := x in x_x1 = x) := by
+  exact Eq.refl Nat x
+theorem uselet (given x : Nat) (given x_x1 : Nat) : (let x_x1 := x in x_x1 = x) := by
+  apply letconcl
 "#,
     );
 }
