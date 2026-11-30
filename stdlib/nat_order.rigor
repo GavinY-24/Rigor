@@ -682,3 +682,48 @@ theorem z_add_eqv_congr (given x1 x2 y1 y2 : Z) : Z.eqv x1 x2 -> Z.eqv y1 y2 -> 
             solve poly
           have hchain1 : (pos + pos'2) + (neg'1 + neg'3) = (pos'1 + neg) + (pos'3 + neg'2) := Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos + neg'1) + (pos'2 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) hleft hsum
           exact Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) ((pos'1 + pos'3) + (neg + neg'2)) hchain1 hright
+
+theorem z_mul_eqv_congr_right (given x y z : Z) : Z.eqv x y -> Z.eqv (Z.mul z x) (Z.mul z y) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      cases z
+      case mk
+        intro h
+        have hsp_raw : pos'2 * (pos + neg'1) = pos'2 * (pos'1 + neg) := congrArg Nat Nat (fun (t : Nat) => pos'2 * t) (pos + neg'1) (pos'1 + neg) h
+        have hdpl : pos'2 * pos + pos'2 * neg'1 = pos'2 * (pos + neg'1) := by
+          solve poly
+        have hdpr : pos'2 * (pos'1 + neg) = pos'2 * pos'1 + pos'2 * neg := by
+          solve poly
+        have hsp_mid : pos'2 * pos + pos'2 * neg'1 = pos'2 * (pos'1 + neg) := Eq.trans Nat (pos'2 * pos + pos'2 * neg'1) (pos'2 * (pos + neg'1)) (pos'2 * (pos'1 + neg)) hdpl hsp_raw
+        have hsp : pos'2 * pos + pos'2 * neg'1 = pos'2 * pos'1 + pos'2 * neg := Eq.trans Nat (pos'2 * pos + pos'2 * neg'1) (pos'2 * (pos'1 + neg)) (pos'2 * pos'1 + pos'2 * neg) hsp_mid hdpr
+        have hsn_raw : neg'2 * (pos + neg'1) = neg'2 * (pos'1 + neg) := congrArg Nat Nat (fun (t : Nat) => neg'2 * t) (pos + neg'1) (pos'1 + neg) h
+        have hdnl : neg'2 * pos + neg'2 * neg'1 = neg'2 * (pos + neg'1) := by
+          solve poly
+        have hdnr : neg'2 * (pos'1 + neg) = neg'2 * pos'1 + neg'2 * neg := by
+          solve poly
+        have hsn_mid : neg'2 * pos + neg'2 * neg'1 = neg'2 * (pos'1 + neg) := Eq.trans Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * (pos + neg'1)) (neg'2 * (pos'1 + neg)) hdnl hsn_raw
+        have hsn_forward : neg'2 * pos + neg'2 * neg'1 = neg'2 * pos'1 + neg'2 * neg := Eq.trans Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * (pos'1 + neg)) (neg'2 * pos'1 + neg'2 * neg) hsn_mid hdnr
+        have hsn : neg'2 * pos'1 + neg'2 * neg = neg'2 * pos + neg'2 * neg'1 := Eq.symm Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * pos'1 + neg'2 * neg) hsn_forward
+        have hsum : (pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg) = (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) := nat_add_eq_congr (pos'2 * pos + pos'2 * neg'1) (pos'2 * pos'1 + pos'2 * neg) (neg'2 * pos'1 + neg'2 * neg) (neg'2 * pos + neg'2 * neg'1) hsp hsn
+        have hleft : (pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1) = (pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg) := by
+          solve poly
+        have hright : (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) = (pos'2 * pos'1 + neg'2 * neg'1) + (pos'2 * neg + neg'2 * pos) := by
+          solve poly
+        have hchain : (pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1) = (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) := Eq.trans Nat ((pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1)) ((pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg)) ((pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1)) hleft hsum
+        exact Eq.trans Nat ((pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1)) ((pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1)) ((pos'2 * pos'1 + neg'2 * neg'1) + (pos'2 * neg + neg'2 * pos)) hchain hright
+
+theorem z_mul_comm_eqv (given x y : Z) : Z.eqv (Z.mul x y) (Z.mul y x) := by
+  solve z
+
+theorem z_mul_eqv_congr (given x1 x2 y1 y2 : Z) : Z.eqv x1 x2 -> Z.eqv y1 y2 -> Z.eqv (Z.mul x1 y1) (Z.mul x2 y2) := by
+  intro h1
+  intro h2
+  have hy : Z.eqv (Z.mul x1 y1) (Z.mul x1 y2) := z_mul_eqv_congr_right y1 y2 x1 h2
+  have hx : Z.eqv (Z.mul y2 x1) (Z.mul y2 x2) := z_mul_eqv_congr_right x1 x2 y2 h1
+  have hc1 : Z.eqv (Z.mul x1 y2) (Z.mul y2 x1) := z_mul_comm_eqv x1 y2
+  have hc2 : Z.eqv (Z.mul y2 x2) (Z.mul x2 y2) := z_mul_comm_eqv y2 x2
+  have htr1 : Z.eqv (Z.mul x1 y1) (Z.mul y2 x1) := z_eqv_trans (Z.mul x1 y1) (Z.mul x1 y2) (Z.mul y2 x1) hy hc1
+  have htr2 : Z.eqv (Z.mul x1 y1) (Z.mul y2 x2) := z_eqv_trans (Z.mul x1 y1) (Z.mul y2 x1) (Z.mul y2 x2) htr1 hx
+  exact z_eqv_trans (Z.mul x1 y1) (Z.mul y2 x2) (Z.mul x2 y2) htr2 hc2
