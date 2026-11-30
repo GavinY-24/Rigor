@@ -61,7 +61,7 @@ fn is_inferred_level_hole(l: &Level) -> bool {
 }
 
 
-fn fill_inferred_level_holes(e: &NExpr) -> NExpr {
+pub fn fill_inferred_level_holes(e: &NExpr) -> NExpr {
     match e {
         NExpr::Const(n, levels) => NExpr::Const(
             n.clone(),
@@ -286,6 +286,36 @@ pub fn pi_chain(e: &NExpr) -> (Vec<(String, NExpr)>, NExpr) {
     while let NExpr::Pi(n, _, d, c) = cur {
         binders.push((n, (*d).clone()));
         cur = (*c).clone();
+    }
+    (binders, cur)
+}
+
+pub fn pi_chain_alpha(e: &NExpr, initial_avoid: &HashSet<String>) -> (Vec<(String, NExpr)>, NExpr) {
+    let mut raw_names = Vec::new();
+    let mut scan = e.clone();
+    while let NExpr::Pi(n, _, _, c) = scan {
+        raw_names.push(n.clone());
+        scan = (*c).clone();
+    }
+    let mut binders = Vec::new();
+    let mut cur = e.clone();
+    let mut used = initial_avoid.clone();
+    let mut i = 0usize;
+    while let NExpr::Pi(n, _, d, c) = cur {
+        let mut name = n.clone();
+        if used.contains(&name) {
+            let mut collision_scope = used.clone();
+            collision_scope.extend(raw_names.iter().skip(i + 1).cloned());
+            let fresh_name = fresh(&name, &collision_scope);
+            let replacement = subst(&c, &name, &NExpr::var(&fresh_name));
+            cur = replacement;
+            name = fresh_name;
+        } else {
+            cur = (*c).clone();
+        }
+        used.insert(name.clone());
+        binders.push((name, (*d).clone()));
+        i += 1;
     }
     (binders, cur)
 }
@@ -599,13 +629,14 @@ impl Elab {
         }
         // Only producer-defaulted levels are inference holes. Explicit zero
         // universes are meaningful and must be preserved exactly.
+        let infer_params = if name == "Eq.rec" { 1.min(nparams) } else { nparams };
         let mut new_levels = levels.clone();
         let mut param_i = 0usize;
         for arg in &args {
-            while param_i < nparams && !is_inferred_level_hole(&new_levels[param_i]) {
+            while param_i < infer_params && !is_inferred_level_hole(&new_levels[param_i]) {
                 param_i += 1;
             }
-            if param_i >= nparams {
+            if param_i >= infer_params {
                 break;
             }
             if let Ok(ty) = self.infer_nexpr(ctx, arg) {
@@ -1277,30 +1308,8 @@ impl Elab {
         let head = self.elaborate(&goal.ctx, t, &mut obs)?;
         self.push_obligations(state, obs);
         let ty = self.infer_nexpr(&goal.ctx, &head)?;
-        let (mut binders, cod) = pi_chain(&ty);
-        // Freshen binders against the local context and each other.
-        let mut avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
-        let mut renames: Vec<(String, String)> = Vec::new();
-        let binder_names: Vec<String> = binders.iter().map(|(n, _)| n.clone()).collect();
-        for (i, (n, dom)) in binders.iter_mut().enumerate() {
-            let mut dom2 = dom.clone();
-            for (old, new) in &renames {
-                dom2 = subst(&dom2, old, &NExpr::var(new));
-            }
-            *dom = dom2;
-            let mut collision_scope = avoid.clone();
-            collision_scope.extend(binder_names.iter().skip(i + 1).cloned());
-            if collision_scope.contains(n) {
-                let n2 = fresh(n, &collision_scope);
-                renames.push((n.clone(), n2.clone()));
-                *n = n2;
-            }
-            avoid.insert(n.clone());
-        }
-        let mut cod = cod;
-        for (old, new) in &renames {
-            cod = subst(&cod, old, &NExpr::var(new));
-        }
+        let initial_avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
+        let (binders, cod) = pi_chain_alpha(&ty, &initial_avoid);
         let mvars: HashSet<String> = binders.iter().map(|(n, _)| n.clone()).collect();
         let mut subst_map: HashMap<String, NExpr> = HashMap::new();
         if !unify(&cod, &goal.target, &mvars, &mut subst_map) {
