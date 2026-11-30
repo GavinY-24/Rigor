@@ -211,24 +211,6 @@ pub fn subst(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
     }
 }
 
-/// Expand let definitions as the kernel's definitional equality does. The
-/// first-order unifier uses this so it never binds a theorem argument to a
-/// variable that only exists inside a goal-local let.
-pub fn unfold_lets(e: &NExpr) -> NExpr {
-    match e {
-        NExpr::App(f, a) => NExpr::app(unfold_lets(f), unfold_lets(a)),
-        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(unfold_lets(d)), Box::new(unfold_lets(c))),
-        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Box::new(unfold_lets(d)), Box::new(unfold_lets(b))),
-        NExpr::Let(n, _t, v, b) => {
-            let v2 = unfold_lets(v);
-            let b2 = unfold_lets(b);
-            subst(&b2, n, &v2)
-        }
-        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(unfold_lets(x))),
-        _ => e.clone(),
-    }
-}
-
 /// Instantiate the universe parameters of a named term (e.g. a recursor or
 /// inductive type read from a declaration) with concrete levels.
 pub fn subst_level_params(e: &NExpr, inst: &[Level]) -> NExpr {
@@ -1400,9 +1382,7 @@ impl Elab {
         let (binders, cod) = pi_chain(&ty_unique);
         let mvars: HashSet<String> = binders.iter().map(|(n, _)| n.clone()).collect();
         let mut subst_map: HashMap<String, NExpr> = HashMap::new();
-        let cod_unfolded = unfold_lets(&cod);
-        let target_unfolded = unfold_lets(&goal.target);
-        if !unify(&cod_unfolded, &target_unfolded, &mvars, &mut subst_map) {
+        if !unify(&cod, &goal.target, &mvars, &mut subst_map) {
             // Fallback: after partial substitution, ask the kernel.
             let cod2 = apply_subst_multi(&cod, &subst_map);
             let a = self.lower_in(&goal.ctx, &cod2)?;
@@ -2178,6 +2158,25 @@ pub fn unify(pat: &NExpr, tgt: &NExpr, mvars: &HashSet<String>, subst_map: &mut 
     if pat == tgt {
         return true;
     }
+    if let (NExpr::Let(n, t, v, b), NExpr::Let(n2, t2, v2, b2)) = (pat, tgt) {
+        if !unify(t, t2, mvars, subst_map) || !unify(v, v2, mvars, subst_map) {
+            return false;
+        }
+        let bp = subst(b, n, v);
+        let bt = subst(b2, n2, v2);
+        return unify(&bp, &bt, mvars, subst_map);
+    }
+    let pat_is_mvar = matches!(pat, NExpr::Var(m) if mvars.contains(m));
+    if !pat_is_mvar {
+        if let NExpr::Let(n2, _t2, v2, b2) = tgt {
+            let bt = subst(b2, n2, v2);
+            return unify(pat, &bt, mvars, subst_map);
+        }
+    }
+    if let NExpr::Let(n, _t, v, b) = pat {
+        let bp = subst(b, n, v);
+        return unify(&bp, tgt, mvars, subst_map);
+    }
     match pat {
         NExpr::Var(m) if mvars.contains(m) => {
             if let Some(existing) = subst_map.get(m) {
@@ -2243,16 +2242,6 @@ pub fn unify(pat: &NExpr, tgt: &NExpr, mvars: &HashSet<String>, subst_map: &mut 
                 }
                 let c2r = subst(c2, n2, &NExpr::var(n));
                 unify(c, &c2r, mvars, subst_map)
-            }
-            _ => false,
-        },
-        NExpr::Let(n, t, v, b) => match tgt {
-            NExpr::Let(n2, t2, v2, b2) => {
-                if !unify(t, t2, mvars, subst_map) || !unify(v, v2, mvars, subst_map) {
-                    return false;
-                }
-                let b2r = subst(b2, n2, &NExpr::var(n));
-                unify(b, &b2r, mvars, subst_map)
             }
             _ => false,
         },

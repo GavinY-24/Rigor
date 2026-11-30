@@ -486,8 +486,32 @@ theorem usebound (given x : Nat) : (let x_x1 := x in x_x1 = x_x1) := by
   apply needs
 theorem usenested (given x : Nat) : (let x_x1 := x in let x := 0 in x_x1 = x_x1) := by
   apply needs
+theorem clue (given z : Nat) : (let w := z in True) := by
+  exact True.intro
+theorem useclue : (let w := 7 in True) := by
+  apply clue
 "#,
     );
+}
+
+#[test]
+fn apply_ignores_unused_nested_lets() {
+    let mut target = "x = x".to_string();
+    for i in (0..14).rev() {
+        let name = format!("a{i}");
+        let prev = if i == 0 { "x".to_string() } else { format!("a{}", i - 1) };
+        target = format!("let {name} := {prev} * {prev} in {target}");
+    }
+    let src = format!(
+        r#"
+module Demo
+theorem needs (given z : Nat) : z = z := by
+  exact Eq.refl Nat z
+theorem useunused (given x : Nat) : ({target}) := by
+  apply needs
+"#
+    );
+    verify_ok(&src);
 }
 
 #[test]
