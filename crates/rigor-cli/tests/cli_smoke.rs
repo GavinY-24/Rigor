@@ -310,6 +310,39 @@ fn import_resolution_handles_stdio_order_comments_and_checkout_paths() {
         "commented import failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+
+    let nested = dir.join("project/src");
+    fs::create_dir_all(nested.join("stdlib")).unwrap();
+    fs::create_dir_all(dir.join("project/stdlib")).unwrap();
+    fs::write(
+        nested.join("main.rigor"),
+        "module Demo.BrokenImport\nimport Rigor.NatOrder\n\ntheorem t : True := by\n  trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("stdlib/nat_order.rigor"),
+        "module Rigor.NatOrder\n\nthis is not valid Rigor syntax\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("project/stdlib/nat_order.rigor"),
+        "module Rigor.NatOrder\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .args([
+            "build",
+            nested.join("main.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("broken.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "broken nearest stdlib module was silently bypassed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

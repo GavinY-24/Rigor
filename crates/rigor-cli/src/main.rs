@@ -107,14 +107,37 @@ fn parsed_decls(src: &str) -> Vec<rigor_front::SDecl> {
     rigor_front::parse_source(src).unwrap_or_default()
 }
 
+fn module_header_of(src: &str) -> Option<String> {
+    for line in src.lines() {
+        let code = line
+            .split_once("--")
+            .map(|(code, _)| code)
+            .unwrap_or(line)
+            .trim();
+        if code.is_empty() {
+            continue;
+        }
+        return code.strip_prefix("module ").and_then(|rest| {
+            let name = rest.split_whitespace().next()?.trim();
+            (!name.is_empty()).then(|| name.to_string())
+        });
+    }
+    None
+}
+
 fn module_of(src: &str) -> String {
-    parsed_decls(src)
+    let parsed = parsed_decls(src)
         .iter()
         .find_map(|d| match d {
             rigor_front::SDecl::Module { name } => Some(name.clone()),
             _ => None,
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if parsed.is_empty() {
+        module_header_of(src).unwrap_or_default()
+    } else {
+        parsed
+    }
 }
 
 fn module_imports(src: &str) -> Vec<String> {
