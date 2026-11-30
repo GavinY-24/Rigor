@@ -154,17 +154,24 @@ def decode_bundle(data: bytes):
             else:
                 raise KError("bad level node tag")
 
+    level_cache = {}
+
     def level_of(idx):
+        if idx in level_cache:
+            return level_cache[idx]
         if idx >= len(level_nodes):
             raise KError("level index out of bounds")
         n = level_nodes[idx]
         if n[0] == "zero":
-            return ("zero",)
-        if n[0] == "succ":
-            return ("succ", level_of(n[1]))
-        if n[0] in ("max", "imax"):
-            return (n[0], level_of(n[1]), level_of(n[2]))
-        return ("param", n[1])
+            out = ("zero",)
+        elif n[0] == "succ":
+            out = ("succ", level_of(n[1]))
+        elif n[0] in ("max", "imax"):
+            out = (n[0], level_of(n[1]), level_of(n[2]))
+        else:
+            out = ("param", n[1])
+        level_cache[idx] = out
+        return out
 
     levels = [level_of(i) for i in range(len(level_nodes))]
 
@@ -203,33 +210,40 @@ def decode_bundle(data: bytes):
             else:
                 raise KError(f"bad term node tag {t:#x}")
 
+    term_cache = {}
+
     def term_of(idx, depth=0):
+        if idx in term_cache:
+            return term_cache[idx]
         if idx >= len(term_nodes):
             raise KError("term index out of bounds")
         if depth > 100000:
             raise KError("term graph too deep")
         n = term_nodes[idx]
         if n[0] == "bvar":
-            return ("bvar", n[1])
-        if n[0] == "const":
+            out = ("bvar", n[1])
+        elif n[0] == "const":
             if n[1] >= len(names):
                 raise KError("const name index out of bounds")
-            return ("const", names[n[1]], tuple(levels[i] for i in n[2]))
-        if n[0] == "sort":
-            return ("sort", levels[n[1]])
-        if n[0] == "pi":
-            return ("pi", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "lam":
-            return ("lam", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "app":
-            return ("app", term_of(n[1], depth + 1), term_of(n[2], depth + 1))
-        if n[0] == "let":
-            return ("let", term_of(n[2], depth + 1), term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "proj":
-            return ("proj", names[n[1]], n[2], term_of(n[3], depth + 1))
-        if n[0] == "litnat":
-            return ("litnat", n[1])
-        return ("litstr", n[1])
+            out = ("const", names[n[1]], tuple(levels[i] for i in n[2]))
+        elif n[0] == "sort":
+            out = ("sort", levels[n[1]])
+        elif n[0] == "pi":
+            out = ("pi", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "lam":
+            out = ("lam", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "app":
+            out = ("app", term_of(n[1], depth + 1), term_of(n[2], depth + 1))
+        elif n[0] == "let":
+            out = ("let", term_of(n[2], depth + 1), term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "proj":
+            out = ("proj", names[n[1]], n[2], term_of(n[3], depth + 1))
+        elif n[0] == "litnat":
+            out = ("litnat", n[1])
+        else:
+            out = ("litstr", n[1])
+        term_cache[idx] = out
+        return out
 
     terms = [term_of(i) for i in range(len(term_nodes))]
 
