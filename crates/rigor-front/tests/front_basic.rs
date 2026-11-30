@@ -5,12 +5,22 @@ use rigor_spec::{Policy, VerifyVerdict};
 
 fn verify_ok(src: &str) -> rigor_front::CompiledModule {
     let m = compile(src).unwrap_or_else(|e| panic!("compile failed: {e}"));
-    let receipt = verify_bundle(&m.bundle_bytes, None, &Policy::constructive(), &VerifyOptions::default(), None);
+    let receipt = verify_bundle(
+        &m.bundle_bytes,
+        None,
+        &Policy::constructive(),
+        &VerifyOptions::default(),
+        None,
+    );
     assert!(
         receipt.verdict.is_verified(),
         "expected verified, got {:?}: {:?}",
         receipt.verdict,
-        receipt.roots.iter().map(|r| &r.diagnostic).collect::<Vec<_>>()
+        receipt
+            .roots
+            .iter()
+            .map(|r| &r.diagnostic)
+            .collect::<Vec<_>>()
     );
     m
 }
@@ -112,9 +122,15 @@ theorem div_bad (given n : Nat) : n / n = n / n := by
   trivial
 "#,
     );
-    assert!(bad.is_err(), "expected unresolved denominator obligation, got Ok");
+    assert!(
+        bad.is_err(),
+        "expected unresolved denominator obligation, got Ok"
+    );
     let msg = bad.err().unwrap();
-    assert!(msg.contains("denominator_nonzero"), "unexpected error: {msg}");
+    assert!(
+        msg.contains("denominator_nonzero"),
+        "unexpected error: {msg}"
+    );
     // Discharging the obligation from a hypothesis works.
     verify_ok(
         r#"
@@ -163,7 +179,12 @@ challenge main := double_zero
         &VerifyOptions::default(),
         None,
     );
-    assert_eq!(receipt.verdict, VerifyVerdict::VerifiedMatched, "roots: {:?}", receipt.roots);
+    assert_eq!(
+        receipt.verdict,
+        VerifyVerdict::VerifiedMatched,
+        "roots: {:?}",
+        receipt.roots
+    );
 }
 
 #[test]
@@ -205,18 +226,34 @@ theorem zero_add (given n : Nat) : 0 + n = n := by
     assert!(r.ok);
     assert_eq!(r.goals.len(), 1);
     let id1 = r.state_id.clone();
-    let r = machine.execute(Command::Apply { tactic: "induction n".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "induction n".into(),
+    });
     assert!(r.ok, "induction failed: {}", r.message);
     assert_ne!(id1, r.state_id, "state ids must be immutable snapshots");
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial zero failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial succ failed: {}", r.message);
     let r = machine.execute(Command::Seal);
     assert!(r.ok, "seal failed: {}", r.message);
     let sealed = r.sealed.expect("sealed bundle");
-    let receipt = verify_bundle(&sealed.bundle_bytes, None, &Policy::constructive(), &VerifyOptions::default(), None);
-    assert!(receipt.verdict.is_verified(), "sealed bundle must verify: {:?}", receipt.roots);
+    let receipt = verify_bundle(
+        &sealed.bundle_bytes,
+        None,
+        &Policy::constructive(),
+        &VerifyOptions::default(),
+        None,
+    );
+    assert!(
+        receipt.verdict.is_verified(),
+        "sealed bundle must verify: {:?}",
+        receipt.roots
+    );
 }
 
 #[test]
@@ -282,10 +319,15 @@ fn shared_definitions_and_cross_product_bounds() {
     for i in 1..=24 {
         lines.push(format!("def a{i} : Nat := a{} + a{}", i - 1, i - 1));
     }
-    lines.push("theorem shared_same : Rat.eqv (Rat.ofNat a24) (Rat.ofNat a24) := by
-  solve rat".to_string());
-    verify_ok(&lines.join("
-"));
+    lines.push(
+        "theorem shared_same : Rat.eqv (Rat.ofNat a24) (Rat.ofNat a24) := by
+  solve rat"
+            .to_string(),
+    );
+    verify_ok(&lines.join(
+        "
+",
+    ));
 
     let mut factor = "x".to_string();
     for _ in 1..15 {
@@ -301,7 +343,10 @@ theorem cross_too_large (given x : Z) : Rat.eqv (Rat.mk {factor} 1) Rat.one := b
         Ok(_) => panic!("oversized rational cross product unexpectedly succeeded"),
         Err(err) => err,
     };
-    assert!(err.contains("cross-product expansion is too large"), "unexpected error: {err}");
+    assert!(
+        err.contains("cross-product expansion is too large"),
+        "unexpected error: {err}"
+    );
 
     let mut factor = "x".to_string();
     for _ in 1..25 {
@@ -317,7 +362,10 @@ theorem abs_oversized (given x : Z) : Rat.eqv (Rat.abs (Rat.mk {factor} 1) + Rat
         Ok(_) => panic!("oversized absolute-value expansion unexpectedly succeeded"),
         Err(err) => err,
     };
-    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
 
     let src = format!(
         "module Demo
@@ -329,7 +377,10 @@ theorem inv_oversized (given x : Z) : Rat.eqv (Rat.inv (Rat.mk {factor} 1) + Rat
         Ok(_) => panic!("oversized reciprocal expansion unexpectedly succeeded"),
         Err(err) => err,
     };
-    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -386,7 +437,10 @@ theorem pow_reassociated (given x : Z) : Z.eqv {factor} {right} := by
         Ok(_) => panic!("oversized raw expansion unexpectedly succeeded"),
         Err(err) => err,
     };
-    assert!(err.contains("raw product expansion is too large"), "unexpected error: {err}");
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -402,7 +456,6 @@ theorem use_in_ex : use_in id_nat 3 = 3 := by
     );
 }
 
-
 #[test]
 fn concrete_universe_levels_enable_large_elimination() {
     verify_ok(
@@ -414,7 +467,6 @@ theorem zero_case : nat_is_zero 0 := by
 "#,
     );
 }
-
 
 #[test]
 fn universe_inference_covers_full_application_spine() {
@@ -453,9 +505,11 @@ def bad : Type.{1000000} := Nat
         Ok(_) => panic!("oversized universe unexpectedly succeeded"),
         Err(err) => err,
     };
-    assert!(err.contains("exceeds the supported maximum"), "unexpected error: {err}");
+    assert!(
+        err.contains("exceeds the supported maximum"),
+        "unexpected error: {err}"
+    );
 }
-
 
 #[test]
 fn apply_alpha_renaming_handles_collisions_and_lets() {
@@ -499,7 +553,11 @@ fn apply_ignores_unused_nested_lets() {
     let mut target = "x = x".to_string();
     for i in (0..14).rev() {
         let name = format!("a{i}");
-        let prev = if i == 0 { "x".to_string() } else { format!("a{}", i - 1) };
+        let prev = if i == 0 {
+            "x".to_string()
+        } else {
+            format!("a{}", i - 1)
+        };
         target = format!("let {name} := {prev} * {prev} in {target}");
     }
     let src = format!(
@@ -526,6 +584,219 @@ theorem nat_succ_neq_zero_test (given n : Nat) : Nat.succ n = 0 -> False := by
   exact Eq.rec Nat 0 (fun (m : Nat) (hh : 0 = m) => nat_is_zero m) True.intro (Nat.succ n) (Eq.symm Nat (Nat.succ n) 0 h)
 "#,
     );
+}
+
+#[test]
+fn protocol_suggest_and_restore() {
+    let mut machine = Machine::new();
+    let r = machine.execute(Command::Open {
+        source: r#"
+theorem zero_add (given n : Nat) : 0 + n = n := by
+  trivial
+"#
+        .to_string(),
+    });
+    assert!(r.ok, "open failed: {}", r.message);
+    assert!(
+        r.suggestions.iter().any(|s| s.tactic == "solve poly"),
+        "suggestions: {:?}",
+        r.suggestions
+    );
+    assert!(
+        r.suggestions.iter().any(|s| s.tactic == "induction n"),
+        "suggestions: {:?}",
+        r.suggestions
+    );
+    let initial = r.state_id.clone();
+
+    let r = machine.execute(Command::Apply {
+        tactic: "induction n".into(),
+    });
+    assert!(r.ok, "induction failed: {}", r.message);
+    assert!(r.goals.len() > 1);
+
+    let r = machine.execute(Command::Restore {
+        state_id: initial.clone(),
+    });
+    assert!(r.ok, "restore failed: {}", r.message);
+    assert_eq!(
+        r.state_id, initial,
+        "restoring an unchanged immutable state reuses its id"
+    );
+    assert_eq!(
+        r.goals.len(),
+        1,
+        "branching work must not leak into the restored state"
+    );
+
+    let r = machine.execute(Command::Suggest);
+    assert!(r.ok);
+    assert!(r.suggestions.iter().any(|s| s.tactic == "solve poly"));
+    let r = machine.execute(Command::Apply {
+        tactic: "solve poly".into(),
+    });
+    assert!(r.ok, "suggested solve poly failed: {}", r.message);
+    assert!(r.goals.iter().all(|g| g.closed));
+}
+
+#[test]
+fn protocol_restore_reselects_owning_theorem() {
+    let mut machine = Machine::new();
+    let r = machine.execute(Command::Open {
+        source: "theorem first_goal : 1 = 1 := by\n  trivial\n".to_string(),
+    });
+    assert!(r.ok, "open first failed: {}", r.message);
+    let first_state = r.state_id.clone();
+
+    let r = machine.execute(Command::Open {
+        source: "theorem second_goal : 2 = 2 := by\n  trivial\n".to_string(),
+    });
+    assert!(r.ok, "open second failed: {}", r.message);
+    assert_eq!(r.theorem.as_deref(), Some("second_goal"));
+
+    let r = machine.execute(Command::Restore {
+        state_id: first_state,
+    });
+    assert!(r.ok, "restore failed: {}", r.message);
+    assert_eq!(r.theorem.as_deref(), Some("first_goal"));
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
+    assert!(r.ok, "trivial failed: {}", r.message);
+    let r = machine.execute(Command::Seal);
+    assert!(
+        r.ok,
+        "restored theorem must seal against its own statement: {}",
+        r.message
+    );
+}
+
+#[test]
+fn protocol_reseal_rejects_same_name_different_statement() {
+    let mut machine = Machine::new();
+    let first = "theorem same_name (assuming h : 1 = 1) : 1 = 1 := by\n  exact h\n";
+    let second = "theorem same_name (assuming h : 2 = 2) : 2 = 2 := by\n  exact h\n";
+    let r = machine.execute(Command::Open {
+        source: first.to_string(),
+    });
+    assert!(r.ok, "open first failed: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "exact h".into(),
+    });
+    assert!(r.ok, "first exact failed: {}", r.message);
+    let r = machine.execute(Command::Seal);
+    assert!(r.ok, "first seal failed: {}", r.message);
+
+    let r = machine.execute(Command::Open {
+        source: second.to_string(),
+    });
+    assert!(r.ok, "open second failed: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "exact h".into(),
+    });
+    assert!(r.ok, "second exact failed: {}", r.message);
+    let r = machine.execute(Command::Seal);
+    assert!(
+        !r.ok,
+        "a different statement must not reuse the first theorem bundle"
+    );
+    assert!(r.sealed.is_none(), "conflicting seal returned a bundle");
+}
+
+#[test]
+fn protocol_open_supports_universe_levels() {
+    let mut machine = Machine::new();
+    let r = machine.execute(Command::Open {
+        source: "theorem id_key.{u} (given alpha : Type.{u}) (given a : alpha) : a = a := by\n  trivial\n".to_string(),
+    });
+    assert!(r.ok, "open failed: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
+    assert!(r.ok, "trivial failed: {}", r.message);
+    let r = machine.execute(Command::Seal);
+    assert!(r.ok, "seal failed: {}", r.message);
+}
+
+#[test]
+fn protocol_restore_reselects_universe_scope() {
+    let mut machine = Machine::new();
+    let universe_source = r#"
+def idf.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := a
+theorem use_id.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := by
+  trivial
+"#;
+    let r = machine.execute(Command::Open {
+        source: universe_source.to_string(),
+    });
+    assert!(r.ok, "open universe theorem failed: {}", r.message);
+    let universe_state = r.state_id.clone();
+
+    let r = machine.execute(Command::Open {
+        source: "theorem plain_scope : 1 = 1 := by\n  trivial\n".to_string(),
+    });
+    assert!(r.ok, "open plain theorem failed: {}", r.message);
+    let r = machine.execute(Command::Restore {
+        state_id: universe_state,
+    });
+    assert!(r.ok, "restore failed: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "exact idf.{u} alpha a".into(),
+    });
+    assert!(
+        r.ok,
+        "restored universe scope rejected a valid level parameter: {}",
+        r.message
+    );
+}
+
+#[test]
+fn protocol_failed_open_preserves_current_universe_scope() {
+    let mut machine = Machine::new();
+    let universe_source = r#"
+def idf.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := a
+theorem use_id.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := by
+  trivial
+"#;
+    let r = machine.execute(Command::Open {
+        source: universe_source.to_string(),
+    });
+    assert!(r.ok, "open universe theorem failed: {}", r.message);
+    let r = machine.execute(Command::Open {
+        source: "theorem broken.{v} : missing = missing := by\n  trivial\n".to_string(),
+    });
+    assert!(!r.ok, "invalid theorem unexpectedly opened");
+    let r = machine.execute(Command::Apply {
+        tactic: "exact idf.{u} alpha a".into(),
+    });
+    assert!(
+        r.ok,
+        "failed open corrupted the current theorem's level scope: {}",
+        r.message
+    );
+}
+
+#[test]
+fn protocol_open_supports_inductive_prelude() {
+    let mut machine = Machine::new();
+    let r = machine.execute(Command::Open {
+        source: r#"
+inductive Pair2 : Type :=
+  | mk (given a : Nat) (given b : Nat) : Pair2
+
+def getA (given p : Pair2) : Nat := p.a
+
+theorem pair_project : getA (Pair2.mk 3 4) = 3 := by
+  trivial
+"#
+        .to_string(),
+    });
+    assert!(r.ok, "open failed: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
+    assert!(r.ok, "trivial projection failed: {}", r.message);
+    assert!(r.goals.iter().all(|g| g.closed));
 }
 
 #[test]
