@@ -480,6 +480,12 @@ theorem letconcl (given x : Nat) : (let x_x1 := x in x_x1 = x) := by
   exact Eq.refl Nat x
 theorem uselet (given x : Nat) (given x_x1 : Nat) : (let x_x1 := x in x_x1 = x) := by
   apply letconcl
+theorem needs (given z : Nat) : z = z := by
+  exact Eq.refl Nat z
+theorem usebound (given x : Nat) : (let x_x1 := x in x_x1 = x_x1) := by
+  apply needs
+theorem usenested (given x : Nat) : (let x_x1 := x in let x := 0 in x_x1 = x_x1) := by
+  apply needs
 "#,
     );
 }

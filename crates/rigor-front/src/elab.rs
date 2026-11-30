@@ -52,6 +52,45 @@ fn fv_into(e: &NExpr, out: &mut HashSet<String>) {
     }
 }
 
+
+fn all_names(e: &NExpr) -> HashSet<String> {
+    let mut out = HashSet::new();
+    all_names_into(e, &mut out);
+    out
+}
+
+fn all_names_into(e: &NExpr, out: &mut HashSet<String>) {
+    match e {
+        NExpr::Var(s) => {
+            out.insert(s.clone());
+        }
+        NExpr::App(f, a) => {
+            all_names_into(f, out);
+            all_names_into(a, out);
+        }
+        NExpr::Pi(n, _, d, c) | NExpr::Lam(n, _, d, c) => {
+            out.insert(n.clone());
+            all_names_into(d, out);
+            all_names_into(c, out);
+        }
+        NExpr::Let(n, t, v, b) => {
+            out.insert(n.clone());
+            all_names_into(t, out);
+            all_names_into(v, out);
+            all_names_into(b, out);
+        }
+        NExpr::Proj(_, _, x) => all_names_into(x, out),
+        _ => {}
+    }
+}
+
+fn binder_avoid(body: &NExpr, repl: &NExpr, substituting: &str) -> HashSet<String> {
+    let mut avoid = all_names(body);
+    avoid.extend(fv(repl));
+    avoid.insert(substituting.to_string());
+    avoid
+}
+
 fn inferred_level_hole() -> Level {
     Level::Param(u32::MAX)
 }
@@ -131,32 +170,26 @@ pub fn subst(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
             let d2 = subst(d, name, repl);
             if n == name {
                 NExpr::Pi(n.clone(), *info, Box::new(d2), c.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(c, repl, name);
+                let n2 = fresh(n, &avoid);
+                let c2 = subst(c, n, &NExpr::var(&n2));
+                NExpr::Pi(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
             } else {
-                let mut avoid = fv(repl);
-                avoid.extend(fv(c));
-                if avoid.contains(n) {
-                    let n2 = fresh(n, &avoid);
-                    let c2 = subst(c, n, &NExpr::var(&n2));
-                    NExpr::Pi(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
-                } else {
-                    NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
-                }
+                NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
             }
         }
         NExpr::Lam(n, info, d, c) => {
             let d2 = subst(d, name, repl);
             if n == name {
                 NExpr::Lam(n.clone(), *info, Box::new(d2), c.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(c, repl, name);
+                let n2 = fresh(n, &avoid);
+                let c2 = subst(c, n, &NExpr::var(&n2));
+                NExpr::Lam(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
             } else {
-                let mut avoid = fv(repl);
-                avoid.extend(fv(c));
-                if avoid.contains(n) {
-                    let n2 = fresh(n, &avoid);
-                    let c2 = subst(c, n, &NExpr::var(&n2));
-                    NExpr::Lam(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
-                } else {
-                    NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
-                }
+                NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
             }
         }
         NExpr::Let(n, t, v, b) => {
@@ -164,11 +197,34 @@ pub fn subst(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
             let v2 = subst(v, name, repl);
             if n == name {
                 NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), b.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(b, repl, name);
+                let n2 = fresh(n, &avoid);
+                let b2 = subst(b, n, &NExpr::var(&n2));
+                NExpr::Let(n2, Box::new(t2), Box::new(v2), Box::new(subst(&b2, name, repl)))
             } else {
                 NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), Box::new(subst(b, name, repl)))
             }
         }
         NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst(t, name, repl))),
+        _ => e.clone(),
+    }
+}
+
+/// Expand let definitions as the kernel's definitional equality does. The
+/// first-order unifier uses this so it never binds a theorem argument to a
+/// variable that only exists inside a goal-local let.
+pub fn unfold_lets(e: &NExpr) -> NExpr {
+    match e {
+        NExpr::App(f, a) => NExpr::app(unfold_lets(f), unfold_lets(a)),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(unfold_lets(d)), Box::new(unfold_lets(c))),
+        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Box::new(unfold_lets(d)), Box::new(unfold_lets(b))),
+        NExpr::Let(n, _t, v, b) => {
+            let v2 = unfold_lets(v);
+            let b2 = unfold_lets(b);
+            subst(&b2, n, &v2)
+        }
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(unfold_lets(x))),
         _ => e.clone(),
     }
 }
@@ -1344,7 +1400,9 @@ impl Elab {
         let (binders, cod) = pi_chain(&ty_unique);
         let mvars: HashSet<String> = binders.iter().map(|(n, _)| n.clone()).collect();
         let mut subst_map: HashMap<String, NExpr> = HashMap::new();
-        if !unify(&cod, &goal.target, &mvars, &mut subst_map) {
+        let cod_unfolded = unfold_lets(&cod);
+        let target_unfolded = unfold_lets(&goal.target);
+        if !unify(&cod_unfolded, &target_unfolded, &mvars, &mut subst_map) {
             // Fallback: after partial substitution, ask the kernel.
             let cod2 = apply_subst_multi(&cod, &subst_map);
             let a = self.lower_in(&goal.ctx, &cod2)?;
