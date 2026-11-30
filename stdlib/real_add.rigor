@@ -36,3 +36,81 @@ theorem real_addseq_cauchy (given x y : Real) : Real.isCauchy (Real.addSeq x y) 
       exact Exists.intro Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((Real.addSeq x y) m) ((Real.addSeq x y) n))) eps) (w + w'1) hbound
 
 def Real.add (given x y : Real) : Real := Real.mk (Real.addSeq x y) (Real.addSeq_valid x y x.valid y.valid) (real_addseq_cauchy x y)
+
+theorem real_eq_of_pointwise_sub_zero (given x y : Real) : (forall (n : Nat), Rat.eqv (Rat.sub ((x.seq) n) ((y.seq) n)) Rat.zero) -> Real.eq x y := by
+  intro hpw
+  show forall (eps : Rat), Rat.valid eps -> Rat.lt Rat.zero eps -> Exists Nat (fun (n0 : Nat) => forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) eps)
+  intro eps
+  intro hveps
+  intro hposeps
+  have hbound : forall (n : Nat), Nat.le 0 n -> Rat.lt (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) eps := by
+    intro n
+    intro hn
+    have hd : Rat.eqv (Rat.sub ((x.seq) n) ((y.seq) n)) Rat.zero := hpw n
+    have ha0 : Rat.eqv (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) (Rat.abs Rat.zero) := rat_abs_eqv_congr (Rat.sub ((x.seq) n) ((y.seq) n)) Rat.zero hd
+    have ha : Rat.eqv (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) Rat.zero := ha0
+    have hvsub : Rat.valid (Rat.sub ((x.seq) n) ((y.seq) n)) := rat_sub_valid ((x.seq) n) ((y.seq) n) (x.valid n) (y.valid n)
+    have hvabs : Rat.valid (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) := rat_abs_valid (Rat.sub ((x.seq) n) ((y.seq) n)) hvsub
+    have hvzero : Rat.valid Rat.zero := Nat.le.refl 1
+    have hasymm : Rat.eqv Rat.zero (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) := rat_eqv_symm (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) Rat.zero ha
+    exact rat_lt_eqv_congr_left Rat.zero (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) eps hvzero hvabs hveps hasymm hposeps
+  exact Exists.intro Nat (fun (n0 : Nat) => forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((x.seq) n) ((y.seq) n))) eps) 0 hbound
+
+theorem real_add_comm (given x y : Real) : Real.eq (Real.add x y) (Real.add y x) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add ((x.seq) n) ((y.seq) n)) (Rat.add ((y.seq) n) ((x.seq) n))) Rat.zero
+  solve rat
+
+theorem real_add_zero_right (given x : Real) : Real.eq (Real.add x Real.zero) x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add ((x.seq) n) Rat.zero) ((x.seq) n)) Rat.zero
+  solve rat
+
+theorem real_add_neg_right (given x : Real) : Real.eq (Real.add x (Real.neg x)) Real.zero := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add ((x.seq) n) (Rat.neg ((x.seq) n))) Rat.zero) Rat.zero
+  solve rat
+
+theorem real_add_assoc (given x y z : Real) : Real.eq (Real.add (Real.add x y) z) (Real.add x (Real.add y z)) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add (Rat.add ((x.seq) n) ((y.seq) n)) ((z.seq) n)) (Rat.add ((x.seq) n) (Rat.add ((y.seq) n) ((z.seq) n)))) Rat.zero
+  solve rat
+
+def Real.sub (given x y : Real) : Real := Real.add x (Real.neg y)
+
+theorem real_eq_refl (given x : Real) : Real.eq x x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub ((x.seq) n) ((x.seq) n)) Rat.zero
+  solve rat
+
+theorem real_add_zero_left (given x : Real) : Real.eq (Real.add Real.zero x) x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add Rat.zero ((x.seq) n)) ((x.seq) n)) Rat.zero
+  solve rat
+
+theorem real_sub_self (given x : Real) : Real.eq (Real.sub x x) Real.zero := by
+  exact real_add_neg_right x
+
+theorem real_neg_neg (given x : Real) : Real.eq (Real.neg (Real.neg x)) x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.neg (Rat.neg ((x.seq) n))) ((x.seq) n)) Rat.zero
+  solve rat
+
+theorem real_sub_zero_right (given x : Real) : Real.eq (Real.sub x Real.zero) x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.sub ((x.seq) n) Rat.zero) ((x.seq) n)) Rat.zero
+  solve rat
+
+theorem real_sub_add_cancel_right (given x y : Real) : Real.eq (Real.sub (Real.add x y) y) x := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.sub (Rat.add ((x.seq) n) ((y.seq) n)) ((y.seq) n)) ((x.seq) n)) Rat.zero
+  solve rat
