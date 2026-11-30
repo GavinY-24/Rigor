@@ -9,6 +9,7 @@
 use crate::poly::{normalize_limited, poly_to_nexpr, NormalForm, PolyExpr};
 use rigor_kernel::*;
 use rigor_spec::{BigInt, BigUint};
+use std::rc::Rc;
 
 fn v(s: &str) -> NExpr {
     NExpr::var(s)
@@ -283,10 +284,10 @@ fn rat_seq_ty() -> NExpr {
     pi("_", nat(), rat())
 }
 fn num(r: NExpr) -> NExpr {
-    NExpr::Proj("Rat".to_string(), 0, Box::new(r))
+    NExpr::Proj("Rat".to_string(), 0, Rc::new(r))
 }
 fn den(r: NExpr) -> NExpr {
-    NExpr::Proj("Rat".to_string(), 1, Box::new(r))
+    NExpr::Proj("Rat".to_string(), 1, Rc::new(r))
 }
 fn rat_mk(n: NExpr, d: NExpr) -> NExpr {
     apps(c("Rat.mk"), &[n, d])
@@ -325,10 +326,10 @@ fn z() -> NExpr {
     c("Z")
 }
 fn zpos(x: NExpr) -> NExpr {
-    NExpr::Proj("Z".to_string(), 0, Box::new(x))
+    NExpr::Proj("Z".to_string(), 0, Rc::new(x))
 }
 fn znegpart(x: NExpr) -> NExpr {
-    NExpr::Proj("Z".to_string(), 1, Box::new(x))
+    NExpr::Proj("Z".to_string(), 1, Rc::new(x))
 }
 fn zmk(p: NExpr, n: NExpr) -> NExpr {
     apps(c("Z.mk"), &[p, n])
@@ -406,19 +407,19 @@ fn lam_nats(names: &[&str], body: NExpr) -> NExpr {
 }
 
 fn real_seq(x: NExpr) -> NExpr {
-    NExpr::Proj("Real".to_string(), 0, Box::new(x))
+    NExpr::Proj("Real".to_string(), 0, Rc::new(x))
 }
 fn real_valid(x: NExpr) -> NExpr {
-    NExpr::Proj("Real".to_string(), 1, Box::new(x))
+    NExpr::Proj("Real".to_string(), 1, Rc::new(x))
 }
 fn real_cauchy(x: NExpr) -> NExpr {
-    NExpr::Proj("Real".to_string(), 2, Box::new(x))
+    NExpr::Proj("Real".to_string(), 2, Rc::new(x))
 }
 fn rat_mul(x: NExpr, y: NExpr) -> NExpr {
     apps(c("Rat.mul"), &[x, y])
 }
 fn complex_proj(x: NExpr, idx: u32) -> NExpr {
-    NExpr::Proj("Complex".to_string(), idx, Box::new(x))
+    NExpr::Proj("Complex".to_string(), idx, Rc::new(x))
 }
 fn eq1(ty: NExpr, a: NExpr, b: NExpr) -> NExpr {
     apps(cl("Eq", vec![type1()]), &[ty, a, b])
@@ -490,8 +491,8 @@ impl RatEncode {
         }
     }
     fn rat_opaque(&mut self, e: &NExpr) -> QPoly {
-        let num = NExpr::Proj("Rat".to_string(), 0, Box::new(e.clone()));
-        let den = NExpr::Proj("Rat".to_string(), 1, Box::new(e.clone()));
+        let num = NExpr::Proj("Rat".to_string(), 0, Rc::new(e.clone()));
+        let den = NExpr::Proj("Rat".to_string(), 1, Rc::new(e.clone()));
         QPoly {
             num: self.z(&num).unwrap_or_else(|_| ZPoly::oversized()),
             den: self.atom(&den),
@@ -552,8 +553,8 @@ impl RatEncode {
                 _ => {}
             }
         }
-        let pos = NExpr::Proj("Z".to_string(), 0, Box::new(e.clone()));
-        let neg = NExpr::Proj("Z".to_string(), 1, Box::new(e.clone()));
+        let pos = NExpr::Proj("Z".to_string(), 0, Rc::new(e.clone()));
+        let neg = NExpr::Proj("Z".to_string(), 1, Rc::new(e.clone()));
         Ok(ZPoly::new(self.atom(&pos), self.atom(&neg)))
     }
     fn rat(&mut self, e: &NExpr) -> Result<QPoly, String> {
@@ -680,9 +681,9 @@ pub fn z_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
         }
         proof = NExpr::Let(
             enc.vars[i].clone(),
-            Box::new(nat()),
-            Box::new(atom),
-            Box::new(proof),
+            Rc::new(nat()),
+            Rc::new(atom),
+            Rc::new(proof),
         );
     }
     Ok(proof)
@@ -711,9 +712,9 @@ pub fn rat_eqv_proof(lhs: &NExpr, rhs: &NExpr) -> Result<NExpr, String> {
         }
         proof = NExpr::Let(
             enc.vars[i].clone(),
-            Box::new(nat()),
-            Box::new(atom),
-            Box::new(proof),
+            Rc::new(nat()),
+            Rc::new(atom),
+            Rc::new(proof),
         );
     }
     Ok(proof)
@@ -864,9 +865,9 @@ fn wrap_rat_atoms(mut proof: NExpr, enc: &RatEncode) -> NExpr {
         }
         proof = NExpr::Let(
             enc.vars[i].clone(),
-            Box::new(nat()),
-            Box::new(atom),
-            Box::new(proof),
+            Rc::new(nat()),
+            Rc::new(atom),
+            Rc::new(proof),
         );
     }
     proof

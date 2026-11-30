@@ -4,6 +4,7 @@
 //! kernel accommodations are Nat/String *literals*, as in L36).
 
 use rigor_kernel::*;
+use std::rc::Rc;
 
 pub fn lit_nat_expr(n: &rigor_spec::BigUint) -> NExpr {
     NExpr::LitNat(n.clone())
@@ -3008,8 +3009,8 @@ fn add_int_rat(k: &mut Kernel) -> Result<(), String> {
     )])
     .map_err(|e| e.to_string())?;
     let rat = || c("Rat");
-    let num_proj = |r: NExpr| NExpr::Proj("Rat".to_string(), 0, Box::new(r));
-    let den_proj = |r: NExpr| NExpr::Proj("Rat".to_string(), 1, Box::new(r));
+    let num_proj = |r: NExpr| NExpr::Proj("Rat".to_string(), 0, Rc::new(r));
+    let den_proj = |r: NExpr| NExpr::Proj("Rat".to_string(), 1, Rc::new(r));
     // Rat.add : with common denominator (dens may be zero only for junk values; exact on nonzero dens)
     add_def(
         k,

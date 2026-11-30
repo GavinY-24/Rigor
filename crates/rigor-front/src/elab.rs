@@ -12,6 +12,7 @@ use rigor_certificates::sat::{unsat_case_proof, Formula};
 use rigor_kernel::{lower, to_named, Context, DeclKind, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
 // Named-term utilities
@@ -109,11 +110,11 @@ pub fn fill_inferred_level_holes(e: &NExpr) -> NExpr {
                 .map(|l| if is_inferred_level_hole(l) { Level::Zero } else { l.clone() })
                 .collect(),
         ),
-        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(fill_inferred_level_holes(d)), Box::new(fill_inferred_level_holes(c))),
-        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Box::new(fill_inferred_level_holes(d)), Box::new(fill_inferred_level_holes(b))),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Rc::new(fill_inferred_level_holes(d)), Rc::new(fill_inferred_level_holes(c))),
+        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Rc::new(fill_inferred_level_holes(d)), Rc::new(fill_inferred_level_holes(b))),
         NExpr::App(f, a) => NExpr::app(fill_inferred_level_holes(f), fill_inferred_level_holes(a)),
-        NExpr::Let(n, t, v, b) => NExpr::Let(n.clone(), Box::new(fill_inferred_level_holes(t)), Box::new(fill_inferred_level_holes(v)), Box::new(fill_inferred_level_holes(b))),
-        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(fill_inferred_level_holes(x))),
+        NExpr::Let(n, t, v, b) => NExpr::Let(n.clone(), Rc::new(fill_inferred_level_holes(t)), Rc::new(fill_inferred_level_holes(v)), Rc::new(fill_inferred_level_holes(b))),
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Rc::new(fill_inferred_level_holes(x))),
         _ => e.clone(),
     }
 }
@@ -169,44 +170,44 @@ pub fn subst(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
         NExpr::Pi(n, info, d, c) => {
             let d2 = subst(d, name, repl);
             if n == name {
-                NExpr::Pi(n.clone(), *info, Box::new(d2), c.clone())
+                NExpr::Pi(n.clone(), *info, Rc::new(d2), c.clone())
             } else if fv(repl).contains(n) {
                 let avoid = binder_avoid(c, repl, name);
                 let n2 = fresh(n, &avoid);
                 let c2 = subst(c, n, &NExpr::var(&n2));
-                NExpr::Pi(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
+                NExpr::Pi(n2, *info, Rc::new(d2), Rc::new(subst(&c2, name, repl)))
             } else {
-                NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
+                NExpr::Pi(n.clone(), *info, Rc::new(d2), Rc::new(subst(c, name, repl)))
             }
         }
         NExpr::Lam(n, info, d, c) => {
             let d2 = subst(d, name, repl);
             if n == name {
-                NExpr::Lam(n.clone(), *info, Box::new(d2), c.clone())
+                NExpr::Lam(n.clone(), *info, Rc::new(d2), c.clone())
             } else if fv(repl).contains(n) {
                 let avoid = binder_avoid(c, repl, name);
                 let n2 = fresh(n, &avoid);
                 let c2 = subst(c, n, &NExpr::var(&n2));
-                NExpr::Lam(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
+                NExpr::Lam(n2, *info, Rc::new(d2), Rc::new(subst(&c2, name, repl)))
             } else {
-                NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
+                NExpr::Lam(n.clone(), *info, Rc::new(d2), Rc::new(subst(c, name, repl)))
             }
         }
         NExpr::Let(n, t, v, b) => {
             let t2 = subst(t, name, repl);
             let v2 = subst(v, name, repl);
             if n == name {
-                NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), b.clone())
+                NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), b.clone())
             } else if fv(repl).contains(n) {
                 let avoid = binder_avoid(b, repl, name);
                 let n2 = fresh(n, &avoid);
                 let b2 = subst(b, n, &NExpr::var(&n2));
-                NExpr::Let(n2, Box::new(t2), Box::new(v2), Box::new(subst(&b2, name, repl)))
+                NExpr::Let(n2, Rc::new(t2), Rc::new(v2), Rc::new(subst(&b2, name, repl)))
             } else {
-                NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), Box::new(subst(b, name, repl)))
+                NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), Rc::new(subst(b, name, repl)))
             }
         }
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst(t, name, repl))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst(t, name, repl))),
         _ => e.clone(),
     }
 }
@@ -224,22 +225,22 @@ pub fn subst_level_params(e: &NExpr, inst: &[Level]) -> NExpr {
         NExpr::Pi(n, info, d, c) => NExpr::Pi(
             n.clone(),
             *info,
-            Box::new(subst_level_params(d, inst)),
-            Box::new(subst_level_params(c, inst)),
+            Rc::new(subst_level_params(d, inst)),
+            Rc::new(subst_level_params(c, inst)),
         ),
         NExpr::Lam(n, info, d, c) => NExpr::Lam(
             n.clone(),
             *info,
-            Box::new(subst_level_params(d, inst)),
-            Box::new(subst_level_params(c, inst)),
+            Rc::new(subst_level_params(d, inst)),
+            Rc::new(subst_level_params(c, inst)),
         ),
         NExpr::Let(n, t, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(subst_level_params(t, inst)),
-            Box::new(subst_level_params(v, inst)),
-            Box::new(subst_level_params(b, inst)),
+            Rc::new(subst_level_params(t, inst)),
+            Rc::new(subst_level_params(v, inst)),
+            Rc::new(subst_level_params(b, inst)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst_level_params(t, inst))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst_level_params(t, inst))),
         _ => e.clone(),
     }
 }
@@ -254,22 +255,22 @@ pub fn replace_all(e: &NExpr, pat: &NExpr, repl: &NExpr) -> NExpr {
         NExpr::Pi(n, info, d, c) => NExpr::Pi(
             n.clone(),
             *info,
-            Box::new(replace_all(d, pat, repl)),
-            Box::new(replace_all(c, pat, repl)),
+            Rc::new(replace_all(d, pat, repl)),
+            Rc::new(replace_all(c, pat, repl)),
         ),
         NExpr::Lam(n, info, d, c) => NExpr::Lam(
             n.clone(),
             *info,
-            Box::new(replace_all(d, pat, repl)),
-            Box::new(replace_all(c, pat, repl)),
+            Rc::new(replace_all(d, pat, repl)),
+            Rc::new(replace_all(c, pat, repl)),
         ),
         NExpr::Let(n, t, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(replace_all(t, pat, repl)),
-            Box::new(replace_all(v, pat, repl)),
-            Box::new(replace_all(b, pat, repl)),
+            Rc::new(replace_all(t, pat, repl)),
+            Rc::new(replace_all(v, pat, repl)),
+            Rc::new(replace_all(b, pat, repl)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(replace_all(t, pat, repl))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(replace_all(t, pat, repl))),
         _ => e.clone(),
     }
 }
@@ -286,15 +287,15 @@ pub fn beta_reduce(e: &NExpr) -> NExpr {
                 _ => NExpr::app(f2, a2),
             }
         }
-        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(beta_reduce(d)), Box::new(beta_reduce(c))),
-        NExpr::Lam(n, i, d, c) => NExpr::Lam(n.clone(), *i, Box::new(beta_reduce(d)), Box::new(beta_reduce(c))),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Rc::new(beta_reduce(d)), Rc::new(beta_reduce(c))),
+        NExpr::Lam(n, i, d, c) => NExpr::Lam(n.clone(), *i, Rc::new(beta_reduce(d)), Rc::new(beta_reduce(c))),
         NExpr::Let(n, ty, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(beta_reduce(ty)),
-            Box::new(beta_reduce(v)),
-            Box::new(beta_reduce(b)),
+            Rc::new(beta_reduce(ty)),
+            Rc::new(beta_reduce(v)),
+            Rc::new(beta_reduce(b)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(beta_reduce(t))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(beta_reduce(t))),
         _ => e.clone(),
     }
 }
@@ -346,7 +347,7 @@ fn alpha_unique_rec(e: &NExpr, env: &HashMap<String, String>, avoid: &mut HashSe
                 avoid.insert(n.clone());
                 n.clone()
             };
-            NExpr::Pi(n2, *i, Box::new(d2), Box::new(alpha_unique_rec(c, &env2, avoid)))
+            NExpr::Pi(n2, *i, Rc::new(d2), Rc::new(alpha_unique_rec(c, &env2, avoid)))
         }
         NExpr::Lam(n, i, d, b) => {
             let d2 = alpha_unique_rec(d, env, avoid);
@@ -361,7 +362,7 @@ fn alpha_unique_rec(e: &NExpr, env: &HashMap<String, String>, avoid: &mut HashSe
                 avoid.insert(n.clone());
                 n.clone()
             };
-            NExpr::Lam(n2, *i, Box::new(d2), Box::new(alpha_unique_rec(b, &env2, avoid)))
+            NExpr::Lam(n2, *i, Rc::new(d2), Rc::new(alpha_unique_rec(b, &env2, avoid)))
         }
         NExpr::Let(n, t, v, b) => {
             let t2 = alpha_unique_rec(t, env, avoid);
@@ -377,9 +378,9 @@ fn alpha_unique_rec(e: &NExpr, env: &HashMap<String, String>, avoid: &mut HashSe
                 avoid.insert(n.clone());
                 n.clone()
             };
-            NExpr::Let(n2, Box::new(t2), Box::new(v2), Box::new(alpha_unique_rec(b, &env2, avoid)))
+            NExpr::Let(n2, Rc::new(t2), Rc::new(v2), Rc::new(alpha_unique_rec(b, &env2, avoid)))
         }
-        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(alpha_unique_rec(x, env, avoid))),
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Rc::new(alpha_unique_rec(x, env, avoid))),
         _ => e.clone(),
     }
 }
@@ -851,7 +852,7 @@ impl Elab {
                 } else {
                     self.field_index(&struct_name, field)?
                 };
-                Ok(NExpr::Proj(struct_name, idx, Box::new(e)))
+                Ok(NExpr::Proj(struct_name, idx, Rc::new(e)))
             }
             STerm::Lam(binders, body) => {
                 let mut ctx2: Vec<CtxLocal> = ctx.to_vec();
@@ -910,7 +911,7 @@ impl Elab {
                 let mut ctx2: Vec<CtxLocal> = ctx.to_vec();
                 ctx2.push(local);
                 let b = self.elaborate(&ctx2, body, obs)?;
-                Ok(NExpr::Let(name.clone(), Box::new(ty2), Box::new(v), Box::new(b)))
+                Ok(NExpr::Let(name.clone(), Rc::new(ty2), Rc::new(v), Rc::new(b)))
             }
             STerm::Bin(op, a, b) => self.elaborate_bin(ctx, *op, a, b, obs),
         }
@@ -1880,8 +1881,8 @@ impl Elab {
                 NExpr::Pi(
                     x.clone(),
                     info.clone(),
-                    Box::new(self.unfold_solver_constants(dom, cache, budget)),
-                    Box::new(self.unfold_solver_constants(cod, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(cod, cache, budget)),
                 )
             }
             NExpr::Lam(x, info, dom, body) => {
@@ -1889,24 +1890,24 @@ impl Elab {
                 NExpr::Lam(
                     x.clone(),
                     info.clone(),
-                    Box::new(self.unfold_solver_constants(dom, cache, budget)),
-                    Box::new(self.unfold_solver_constants(body, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(body, cache, budget)),
                 )
             }
             NExpr::App(f, a) => {
                 *budget = budget.saturating_sub(1);
                 NExpr::App(
-                    Box::new(self.unfold_solver_constants(f, cache, budget)),
-                    Box::new(self.unfold_solver_constants(a, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(f, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(a, cache, budget)),
                 )
             }
             NExpr::Let(x, ty, val, body) => {
                 *budget = budget.saturating_sub(1);
                 NExpr::Let(
                     x.clone(),
-                    Box::new(self.unfold_solver_constants(ty, cache, budget)),
-                    Box::new(self.unfold_solver_constants(val, cache, budget)),
-                    Box::new(self.unfold_solver_constants(body, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(ty, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(val, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(body, cache, budget)),
                 )
             }
             NExpr::Proj(sname, i, inner) => {
@@ -1914,7 +1915,7 @@ impl Elab {
                 NExpr::Proj(
                     sname.clone(),
                     *i,
-                    Box::new(self.unfold_solver_constants(inner, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(inner, cache, budget)),
                 )
             }
             _ => e.clone(),

@@ -12,6 +12,7 @@ use crate::level::Level;
 use rigor_spec::BigUint;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub enum KernelError {
@@ -87,6 +88,8 @@ pub struct Kernel {
     pub budget: Budget,
     pub quot_used: bool,
     infer_cache: HashMap<(ExprId, Vec<(ExprId, Option<ExprId>)>), ExprId>,
+    conv_cache: HashMap<(ExprId, ExprId, Vec<(ExprId, Option<ExprId>)>), bool>,
+    check_cache: HashMap<(ExprId, ExprId, Vec<(ExprId, Option<ExprId>)>), ()>,
 }
 
 impl Default for Kernel {
@@ -104,6 +107,8 @@ impl Kernel {
             budget: Budget::default(),
             quot_used: false,
             infer_cache: HashMap::new(),
+            conv_cache: HashMap::new(),
+            check_cache: HashMap::new(),
         }
     }
 
@@ -354,6 +359,20 @@ impl Kernel {
 
     pub fn check(&mut self, ctx: &Context, e: ExprId, expected: ExprId) -> KResult<()> {
         self.budget.tick()?;
+        let key = (
+            e,
+            expected,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if self.check_cache.contains_key(&key) {
+            return Ok(());
+        }
+        self.check_uncached(ctx, e, expected)?;
+        self.check_cache.insert(key, ());
+        Ok(())
+    }
+
+    fn check_uncached(&mut self, ctx: &Context, e: ExprId, expected: ExprId) -> KResult<()> {
         // Lambda against a Pi type: check body under the binder directly so
         // dependent codomains line up.
         if let Expr::Lam(name, _, dom, body) = self.arena.get_clone(e) {
@@ -983,6 +1002,20 @@ impl Kernel {
         if a == b {
             return Ok(true);
         }
+        let key = (
+            a,
+            b,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if let Some(&hit) = self.conv_cache.get(&key) {
+            return Ok(hit);
+        }
+        let out = self.is_def_eq_uncached(ctx, a, b)?;
+        self.conv_cache.insert(key, out);
+        Ok(out)
+    }
+
+    fn is_def_eq_uncached(&mut self, ctx: &Context, a: ExprId, b: ExprId) -> KResult<bool> {
         let aw = self.whnf(ctx, a)?;
         let bw = self.whnf(ctx, b)?;
         if aw == bw {
@@ -1893,13 +1926,13 @@ fn ih_type_for(fty: &NExpr, members: &[(String, usize)]) -> Option<NExpr> {
     let mut cur = fty.clone();
     loop {
         match cur {
-            NExpr::Pi(n, _, d, c) => { binders.push((n, *d)); cur = *c; }
+            NExpr::Pi(n, _, d, c) => { binders.push((n, (*d).clone())); cur = (*c).clone(); }
             _ => break,
         }
     }
     let mut head = cur.clone();
     let mut args: Vec<NExpr> = Vec::new();
-    while let NExpr::App(f, a) = head { args.push(*a); head = *f; }
+    while let NExpr::App(f, a) = head { args.push((*a).clone()); head = (*f).clone(); }
     args.reverse();
     let member_idx = match &head {
         NExpr::Const(n, _) => members.iter().position(|m| &m.0 == n)?,
@@ -1927,20 +1960,20 @@ pub fn subst_named_var(e: &NExpr, from: &str, to: &str) -> NExpr {
         NExpr::App(f, a) => NExpr::app(subst_named_var(f, from, to), subst_named_var(a, from, to)),
         NExpr::Pi(n, info, d, c) => {
             let d2 = subst_named_var(d, from, to);
-            if n == from { NExpr::Pi(n.clone(), *info, Box::new(d2), c.clone()) }
-            else { NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst_named_var(c, from, to))) }
+            if n == from { NExpr::Pi(n.clone(), *info, Rc::new(d2), c.clone()) }
+            else { NExpr::Pi(n.clone(), *info, Rc::new(d2), Rc::new(subst_named_var(c, from, to))) }
         }
         NExpr::Lam(n, info, d, b) => {
             let d2 = subst_named_var(d, from, to);
-            if n == from { NExpr::Lam(n.clone(), *info, Box::new(d2), b.clone()) }
-            else { NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst_named_var(b, from, to))) }
+            if n == from { NExpr::Lam(n.clone(), *info, Rc::new(d2), b.clone()) }
+            else { NExpr::Lam(n.clone(), *info, Rc::new(d2), Rc::new(subst_named_var(b, from, to))) }
         }
         NExpr::Let(n, t, v, b) => {
             let t2 = subst_named_var(t, from, to);
             let v2 = subst_named_var(v, from, to);
-            if n == from { NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), b.clone()) }
-            else { NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), Box::new(subst_named_var(b, from, to))) }
+            if n == from { NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), b.clone()) }
+            else { NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), Rc::new(subst_named_var(b, from, to))) }
         }
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst_named_var(t, from, to))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst_named_var(t, from, to))),
     }
 }

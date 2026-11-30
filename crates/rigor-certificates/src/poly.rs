@@ -615,28 +615,54 @@ fn insert_factor_proof(atom: NExpr, sorted: &[NExpr], vars: &[String]) -> (NExpr
 }
 
 /// proof: e = normal_sum(normalize(e)), for the Nat polynomial fragment.
-pub fn normalize_proof(e: &PolyExpr, vars: &[String]) -> Result<NExpr, String> {
-    let nf = normalize(e);
-    let target = normal_sum_expr(&nf, vars);
+fn add_normal_forms_unlimited(a: &NormalForm, b: &NormalForm) -> NormalForm {
+    let mut m = a.clone();
+    for (mono, coeff) in b {
+        let entry = m.entry(mono.clone()).or_insert_with(BigUint::zero);
+        *entry = entry.add(coeff);
+    }
+    m.retain(|_, c| !c.is_zero());
+    m
+}
+
+fn multiply_normal_forms_unlimited(a: &NormalForm, b: &NormalForm) -> NormalForm {
+    let mut m: NormalForm = BTreeMap::new();
+    for (ma, ca) in a {
+        for (mb, cb) in b {
+            let mut mono = ma.clone();
+            mono.extend(mb.iter().copied());
+            mono.sort();
+            let entry = m.entry(mono).or_insert_with(BigUint::zero);
+            *entry = entry.add(&ca.mul(cb));
+        }
+    }
+    m.retain(|_, c| !c.is_zero());
+    m
+}
+
+fn normalize_proof_impl(e: &PolyExpr, vars: &[String]) -> Result<(NExpr, NormalForm), String> {
     let expr = poly_to_nexpr(e, vars);
     match e {
         PolyExpr::Const(c) => {
-            if c.is_zero() {
-                Ok(refl(lit_nat_expr(&BigUint::zero())))
+            let nf = normalize(e);
+            let target = normal_sum_expr(&nf, vars);
+            let proof = if c.is_zero() {
+                refl(lit_nat_expr(&BigUint::zero()))
             } else {
-                // target is (lit c) + 0 in normal-sum shape
-                Ok(symm(lemma("Nat.add_zero", &[expr.clone()]), target, expr))
-            }
+                symm(lemma("Nat.add_zero", &[expr.clone()]), target, expr)
+            };
+            Ok((proof, nf))
         }
         PolyExpr::Var(_) => {
-            // target = var + 0 ; proof: symm add_zero
-            Ok(symm(lemma("Nat.add_zero", &[expr.clone()]), target, expr))
+            let nf = normalize(e);
+            let target = normal_sum_expr(&nf, vars);
+            Ok((symm(lemma("Nat.add_zero", &[expr.clone()]), target, expr), nf))
         }
         PolyExpr::Add(a, b) => {
-            let pa = normalize_proof(a, vars)?;
-            let pb = normalize_proof(b, vars)?;
-            let na = normalize(a);
-            let nb = normalize(b);
+            let (pa, na) = normalize_proof_impl(a, vars)?;
+            let (pb, nb) = normalize_proof_impl(b, vars)?;
+            let nf = add_normal_forms_unlimited(&na, &nb);
+            let target = normal_sum_expr(&nf, vars);
             let sa = normal_sum_expr(&na, vars);
             let sb = normal_sum_expr(&nb, vars);
             let ea = poly_to_nexpr(a, vars);
@@ -646,21 +672,17 @@ pub fn normalize_proof(e: &PolyExpr, vars: &[String]) -> Result<NExpr, String> {
                 let s2 = congr_add_left(sa.clone(), pb, eb.clone(), sb.clone());
                 trans(s1, s2, add(ea.clone(), eb.clone()), add(sa.clone(), eb.clone()), add(sa.clone(), sb.clone()))
             };
-            // merge two normal sums into the combined normal sum. The normal
-            // sums are Add-trees whose atoms are monomial atoms (possibly with
-            // coefficients). Combining like monomials needs coefficient merging,
-            // handled by monomial-aware merge:
             let (merged_expr, p_merge) = merge_normal_sums_proof(&na, &nb, vars);
             if merged_expr != target {
                 return Err("internal: merged normal form does not match normalize()".into());
             }
-            Ok(trans(p_congr, p_merge, expr, add(sa, sb), target))
+            Ok((trans(p_congr, p_merge, expr, add(sa, sb), target), nf))
         }
         PolyExpr::Mul(a, b) => {
-            let pa = normalize_proof(a, vars)?;
-            let pb = normalize_proof(b, vars)?;
-            let na = normalize(a);
-            let nb = normalize(b);
+            let (pa, na) = normalize_proof_impl(a, vars)?;
+            let (pb, nb) = normalize_proof_impl(b, vars)?;
+            let nf = multiply_normal_forms_unlimited(&na, &nb);
+            let target = normal_sum_expr(&nf, vars);
             let sa = normal_sum_expr(&na, vars);
             let sb = normal_sum_expr(&nb, vars);
             let ea = poly_to_nexpr(a, vars);
@@ -674,31 +696,22 @@ pub fn normalize_proof(e: &PolyExpr, vars: &[String]) -> Result<NExpr, String> {
             if prod != target {
                 return Err("internal: product normal form does not match normalize()".into());
             }
-            Ok(trans(p_congr, p_prod, expr, mul(sa, sb), target))
+            Ok((trans(p_congr, p_prod, expr, mul(sa, sb), target), nf))
         }
         PolyExpr::Pow(base, exp) => {
-            // expand as repeated multiplication
             let mut expanded = PolyExpr::konst(1);
             for _ in 0..*exp {
                 expanded = PolyExpr::mul(expanded, (**base).clone());
             }
-            // expr is Nat.pow base exp; the expanded product is *definitionally*
-            // equal? Nat.pow is rec on exponent (literal): pow a n reduces to
-            // a * (a * ... * 1) with factors in the opposite association/order.
-            // We prove it via the Mul builder after rewriting pow to the product
-            // by refl-level conversion: the proof of the expanded product has type
-            // Eq expanded_nf expanded_nf... Instead construct directly:
-            let p_expanded = normalize_proof(&expanded, vars)?;
-            // p_expanded : expanded = target. Need Eq (pow a n) target.
-            // pow a n and expanded are definitionally equal (rec on literal n),
-            // so a proof term of type Eq expanded target also checks at Eq (pow..) target
-            // only if the *type* is defeq after elaboration — the kernel checks the
-            // proof's inferred type against the claimed type in `check`, and our
-            // caller wraps with the claimed type. Returning p_expanded is sound
-            // because any use checks it against the goal type.
-            Ok(p_expanded)
+            normalize_proof_impl(&expanded, vars)
         }
     }
+}
+
+/// Prove a closed or open polynomial identity as a core theorem body:
+/// returns proof of Eq Nat (lhs) (rhs).
+pub fn normalize_proof(e: &PolyExpr, vars: &[String]) -> Result<NExpr, String> {
+    Ok(normalize_proof_impl(e, vars)?.0)
 }
 
 /// Merge two normal sums with coefficient combination. Both sums are

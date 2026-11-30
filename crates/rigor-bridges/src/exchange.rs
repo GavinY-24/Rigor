@@ -15,6 +15,7 @@
 
 use rigor_kernel::{DeclKind, Kernel, Level, NExpr, Reducibility};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Default)]
 pub struct FeatureMatrix {
@@ -209,28 +210,28 @@ fn term_of(s: &Sexp, names: &[String], m: &mut FeatureMatrix) -> Result<NExpr, S
         "lam" => Ok(NExpr::Lam(
             atom(&l[1])?.to_string(),
             binder_info(&l[2])?,
-            Box::new(term_of(&l[3], names, m)?),
-            Box::new(term_of(&l[4], names, m)?),
+            Rc::new(term_of(&l[3], names, m)?),
+            Rc::new(term_of(&l[4], names, m)?),
         )),
         "pi" => Ok(NExpr::Pi(
             atom(&l[1])?.to_string(),
             binder_info(&l[2])?,
-            Box::new(term_of(&l[3], names, m)?),
-            Box::new(term_of(&l[4], names, m)?),
+            Rc::new(term_of(&l[3], names, m)?),
+            Rc::new(term_of(&l[4], names, m)?),
         )),
         "let" => {
             m.lets += 1;
             Ok(NExpr::Let(
                 atom(&l[1])?.to_string(),
-                Box::new(term_of(&l[2], names, m)?),
-                Box::new(term_of(&l[3], names, m)?),
-                Box::new(term_of(&l[4], names, m)?),
+                Rc::new(term_of(&l[2], names, m)?),
+                Rc::new(term_of(&l[3], names, m)?),
+                Rc::new(term_of(&l[4], names, m)?),
             ))
         }
         "proj" => {
             m.projections += 1;
             let idx: u32 = atom(&l[2])?.parse().map_err(|_| "bad projection index")?;
-            Ok(NExpr::Proj(atom(&l[1])?.to_string(), idx, Box::new(term_of(&l[3], names, m)?)))
+            Ok(NExpr::Proj(atom(&l[1])?.to_string(), idx, Rc::new(term_of(&l[3], names, m)?)))
         }
         "litnat" => {
             m.literals_nat += 1;
