@@ -1011,7 +1011,11 @@ impl Kernel {
             return Ok(hit);
         }
         let out = self.is_def_eq_uncached(ctx, a, b)?;
-        self.conv_cache.insert(key, out);
+        // Negative conversion facts are not monotone in an interactive kernel:
+        // admitting a new definition can make a formerly stuck constant reduce.
+        if out {
+            self.conv_cache.insert(key, out);
+        }
         Ok(out)
     }
 
