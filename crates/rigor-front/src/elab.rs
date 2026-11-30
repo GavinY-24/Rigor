@@ -290,34 +290,65 @@ pub fn pi_chain(e: &NExpr) -> (Vec<(String, NExpr)>, NExpr) {
     (binders, cur)
 }
 
-pub fn pi_chain_alpha(e: &NExpr, initial_avoid: &HashSet<String>) -> (Vec<(String, NExpr)>, NExpr) {
-    let mut raw_names = Vec::new();
-    let mut scan = e.clone();
-    while let NExpr::Pi(n, _, _, c) = scan {
-        raw_names.push(n.clone());
-        scan = (*c).clone();
-    }
-    let mut binders = Vec::new();
-    let mut cur = e.clone();
-    let mut used = initial_avoid.clone();
-    let mut i = 0usize;
-    while let NExpr::Pi(n, _, d, c) = cur {
-        let mut name = n.clone();
-        if used.contains(&name) {
-            let mut collision_scope = used.clone();
-            collision_scope.extend(raw_names.iter().skip(i + 1).cloned());
-            let fresh_name = fresh(&name, &collision_scope);
-            let replacement = subst(&c, &name, &NExpr::var(&fresh_name));
-            cur = replacement;
-            name = fresh_name;
-        } else {
-            cur = (*c).clone();
+
+fn alpha_unique_rec(e: &NExpr, env: &HashMap<String, String>, avoid: &mut HashSet<String>) -> NExpr {
+    match e {
+        NExpr::Var(x) => env.get(x).map(|x| NExpr::var(x)).unwrap_or_else(|| e.clone()),
+        NExpr::App(f, a) => NExpr::app(alpha_unique_rec(f, env, avoid), alpha_unique_rec(a, env, avoid)),
+        NExpr::Pi(n, i, d, c) => {
+            let d2 = alpha_unique_rec(d, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Pi(n2, *i, Box::new(d2), Box::new(alpha_unique_rec(c, &env2, avoid)))
         }
-        used.insert(name.clone());
-        binders.push((name, (*d).clone()));
-        i += 1;
+        NExpr::Lam(n, i, d, b) => {
+            let d2 = alpha_unique_rec(d, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Lam(n2, *i, Box::new(d2), Box::new(alpha_unique_rec(b, &env2, avoid)))
+        }
+        NExpr::Let(n, t, v, b) => {
+            let t2 = alpha_unique_rec(t, env, avoid);
+            let v2 = alpha_unique_rec(v, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Let(n2, Box::new(t2), Box::new(v2), Box::new(alpha_unique_rec(b, &env2, avoid)))
+        }
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(alpha_unique_rec(x, env, avoid))),
+        _ => e.clone(),
     }
-    (binders, cur)
+}
+
+pub fn alpha_unique(e: &NExpr, initial_avoid: &HashSet<String>) -> NExpr {
+    let mut avoid = initial_avoid.clone();
+    alpha_unique_rec(e, &HashMap::new(), &mut avoid)
 }
 
 fn nat_const(op: &str) -> NExpr {
@@ -1309,7 +1340,8 @@ impl Elab {
         self.push_obligations(state, obs);
         let ty = self.infer_nexpr(&goal.ctx, &head)?;
         let initial_avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
-        let (binders, cod) = pi_chain_alpha(&ty, &initial_avoid);
+        let ty_unique = alpha_unique(&ty, &initial_avoid);
+        let (binders, cod) = pi_chain(&ty_unique);
         let mvars: HashSet<String> = binders.iter().map(|(n, _)| n.clone()).collect();
         let mut subst_map: HashMap<String, NExpr> = HashMap::new();
         if !unify(&cod, &goal.target, &mvars, &mut subst_map) {

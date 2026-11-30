@@ -456,6 +456,44 @@ def bad : Type.{1000000} := Nat
     assert!(err.contains("exceeds the supported maximum"), "unexpected error: {err}");
 }
 
+
+#[test]
+fn apply_alpha_renaming_handles_collisions_and_lets() {
+    verify_ok(
+        r#"
+module Demo
+theorem coll (given x : Nat) (given x_x1 : Nat) : x = x_x1 -> x = x_x1 := by
+  intro h
+  exact h
+theorem use_coll (given x : Nat) (given y : Nat) : x = y -> x = y := by
+  intro h
+  apply coll
+  exact h
+theorem depcoll (given x : Nat) : (let x_x1 := x in x_x1 = x) -> x = x := by
+  intro h
+  exact Eq.refl Nat x
+theorem use_depcoll (given x : Nat) : (let x_x1 := x in x_x1 = x) -> x = x := by
+  intro h
+  apply depcoll
+  exact h
+"#,
+    );
+}
+
+#[test]
+fn universe_defaults_cover_aliases_and_eq_recursion() {
+    verify_ok(
+        r#"
+module Demo
+def equality := Eq
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+theorem nat_succ_neq_zero_test (given n : Nat) : Nat.succ n = 0 -> False := by
+  intro h
+  exact Eq.rec Nat 0 (fun (m : Nat) (hh : 0 = m) => nat_is_zero m) True.intro (Nat.succ n) (Eq.symm Nat (Nat.succ n) 0 h)
+"#,
+    );
+}
+
 #[test]
 fn sorry_is_rejected() {
     let res = compile(
