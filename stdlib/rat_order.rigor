@@ -604,3 +604,22 @@ theorem rat_half_lt_self_pos (given eps : Rat) : Rat.valid eps -> Rat.lt Rat.zer
   have hvsum : Rat.valid (Rat.add (rat_half eps) (rat_half eps)) := Rat.add_valid (rat_half eps) (rat_half eps) hvhalf hvhalf
   have hleft : Rat.lt (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) := rat_lt_eqv_congr_left (Rat.add Rat.zero (rat_half eps)) (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) hvzsum hvhalf hvsum hz haddlt
   exact rat_lt_eqv_congr_right (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) eps hvhalf hvsum hveps hsum hleft
+
+theorem rat_product_le_scaled_bound_valid (given a c B d q : Rat) : Rat.valid a -> Rat.valid c -> Rat.valid B -> Rat.valid d -> Rat.valid q -> Rat.le Rat.zero a -> Rat.le Rat.zero c -> Rat.le a d -> Rat.le c B -> Rat.le (Rat.mul B d) q -> Rat.le (Rat.mul a c) q := by
+  intro hva
+  intro hvc
+  intro hvb
+  intro hvd
+  intro hvq
+  intro ha
+  intro hc
+  intro had
+  intro hcb
+  intro hscale
+  have hprod0 : Rat.le (Rat.mul a c) (Rat.mul d B) := rat_mul_le_mul_nonneg_valid a d c B hva hvd hvc hvb ha hc had hcb
+  have hcomm : Rat.eqv (Rat.mul d B) (Rat.mul B d) := rat_mul_comm_eqv d B
+  have hvac : Rat.valid (Rat.mul a c) := Rat.mul_valid a c hva hvc
+  have hvdb : Rat.valid (Rat.mul d B) := Rat.mul_valid d B hvd hvb
+  have hvbd : Rat.valid (Rat.mul B d) := Rat.mul_valid B d hvb hvd
+  have hprod : Rat.le (Rat.mul a c) (Rat.mul B d) := rat_le_eqv_congr_right (Rat.mul a c) (Rat.mul d B) (Rat.mul B d) hvac hvdb hvbd hcomm hprod0
+  exact rat_le_trans_valid (Rat.mul a c) (Rat.mul B d) q hvac hvbd hvq hprod hscale
