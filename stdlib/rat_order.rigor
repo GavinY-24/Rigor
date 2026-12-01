@@ -549,7 +549,7 @@ theorem rat_quarter_le_half_of_pos (given eps : Rat) : Rat.valid eps -> Rat.lt R
   have hvsum : Rat.valid (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) := Rat.add_valid (rat_half (rat_half eps)) (rat_half (rat_half eps)) hvq hvq
   exact rat_le_eqv_congr_right (rat_half (rat_half eps)) (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) (rat_half eps) hvq hvsum hvhalf hsum hle
 
-theorem rat_small_positive_scale_exists (given eps B : Rat) : Rat.valid eps -> Rat.valid B -> Rat.lt Rat.zero eps -> Rat.lt Rat.zero B -> Exists Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul B d) (rat_half eps)))) := by
+theorem rat_small_positive_scale_exists (given eps B : Rat) : Rat.valid eps -> Rat.valid B -> Rat.lt Rat.zero eps -> Rat.lt Rat.zero B -> Exists Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul B d) (rat_half (rat_half eps))))) := by
   intro hveps
   intro hvb
   intro heps
@@ -584,9 +584,23 @@ theorem rat_small_positive_scale_exists (given eps B : Rat) : Rat.valid eps -> R
         have hvqone : Rat.valid (Rat.mul (rat_half (rat_half eps)) Rat.one) := Rat.mul_valid (rat_half (rat_half eps)) Rat.one hvq hvone
         have ht1 : Rat.eqv (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (Rat.mul (rat_half (rat_half eps)) Rat.one) := rat_eqv_trans (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (Rat.mul (rat_half (rat_half eps)) (Rat.mul B w)) (Rat.mul (rat_half (rat_half eps)) Rat.one) hvbd hvqbr hvqone hassoc hcongr
         have hbq : Rat.eqv (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)) := rat_eqv_trans (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (Rat.mul (rat_half (rat_half eps)) Rat.one) (rat_half (rat_half eps)) hvbd hvqone hvq ht1 hqone
-        have hqle : Rat.le (rat_half (rat_half eps)) (rat_half eps) := rat_quarter_le_half_of_pos eps hveps heps
-        have heqsym : Rat.eqv (rat_half (rat_half eps)) (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) := rat_eqv_symm (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)) hbq
-        have hbound : Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps) := rat_le_eqv_congr_left (rat_half (rat_half eps)) (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps) hvq hvbd hvhalf heqsym hqle
-        have hinner : And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps)) := And.intro (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps)) hdpos hbound
-        have hall : And (Rat.valid (Rat.mul (rat_half (rat_half eps)) w)) (And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps))) := And.intro (Rat.valid (Rat.mul (rat_half (rat_half eps)) w)) (And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half eps))) hvd hinner
-        exact Exists.intro Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul B d) (rat_half eps)))) (Rat.mul (rat_half (rat_half eps)) w) hall
+        have hbound : Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)) := rat_le_of_eqv (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)) hbq
+        have hinner : And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps))) := And.intro (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps))) hdpos hbound
+        have hall : And (Rat.valid (Rat.mul (rat_half (rat_half eps)) w)) (And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)))) := And.intro (Rat.valid (Rat.mul (rat_half (rat_half eps)) w)) (And (Rat.lt Rat.zero (Rat.mul (rat_half (rat_half eps)) w)) (Rat.le (Rat.mul B (Rat.mul (rat_half (rat_half eps)) w)) (rat_half (rat_half eps)))) hvd hinner
+        exact Exists.intro Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul B d) (rat_half (rat_half eps))))) (Rat.mul (rat_half (rat_half eps)) w) hall
+
+theorem rat_half_lt_self_pos (given eps : Rat) : Rat.valid eps -> Rat.lt Rat.zero eps -> Rat.lt (rat_half eps) eps := by
+  intro hveps
+  intro heps
+  have hvhalf : Rat.valid (rat_half eps) := rat_half_valid eps hveps
+  have hhalfpos : Rat.lt Rat.zero (rat_half eps) := rat_half_pos eps heps
+  have hvzero : Rat.valid Rat.zero := Nat.le.refl 1
+  have hhalfle : Rat.le (rat_half eps) (rat_half eps) := Rat.le_refl (rat_half eps)
+  have haddlt : Rat.lt (Rat.add Rat.zero (rat_half eps)) (Rat.add (rat_half eps) (rat_half eps)) := rat_lt_le_add_valid Rat.zero (rat_half eps) (rat_half eps) (rat_half eps) hvzero hvhalf hvhalf hvhalf hhalfpos hhalfle
+  have hz : Rat.eqv (Rat.add Rat.zero (rat_half eps)) (rat_half eps) := by
+    solve rat
+  have hsum : Rat.eqv (Rat.add (rat_half eps) (rat_half eps)) eps := rat_half_add eps
+  have hvzsum : Rat.valid (Rat.add Rat.zero (rat_half eps)) := Rat.add_valid Rat.zero (rat_half eps) hvzero hvhalf
+  have hvsum : Rat.valid (Rat.add (rat_half eps) (rat_half eps)) := Rat.add_valid (rat_half eps) (rat_half eps) hvhalf hvhalf
+  have hleft : Rat.lt (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) := rat_lt_eqv_congr_left (Rat.add Rat.zero (rat_half eps)) (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) hvzsum hvhalf hvsum hz haddlt
+  exact rat_lt_eqv_congr_right (rat_half eps) (Rat.add (rat_half eps) (rat_half eps)) eps hvhalf hvsum hveps hsum hleft
