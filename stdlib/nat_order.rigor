@@ -930,3 +930,51 @@ theorem z_le_mul_nonneg_right (given x y z : Z) : Z.le x y -> Z.le Z.zero z -> Z
     have hyeq : Z.eqv (Z.mul y (Z.ofNat w)) (Z.mul y z) := z_eqv_symm (Z.mul y z) (Z.mul y (Z.ofNat w)) hyz
     have hleft : Z.le (Z.mul x z) (Z.mul y (Z.ofNat w)) := Z.le_congr_left (Z.mul x (Z.ofNat w)) (Z.mul x z) (Z.mul y (Z.ofNat w)) hxeq hk
     exact z_le_eqv_congr_right (Z.mul x z) (Z.mul y (Z.ofNat w)) (Z.mul y z) hyeq hleft
+
+theorem z_pos_eqv_ofNat_pos (given z : Z) : Z.lt Z.zero z -> Exists Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv z (Z.ofNat k))) := by
+  cases z
+  case mk
+    intro h
+    have hs0 : Nat.le (Nat.succ neg) (pos + 0) := h
+    have hs : Nat.le (Nat.succ neg) pos := nat_le_eq_congr_right (pos + 0) pos (Nat.succ neg) (Nat.add_zero pos) hs0
+    have hw : Exists Nat (fun (k : Nat) => pos = Nat.succ neg + k) := Nat.le_exists (Nat.succ neg) pos hs
+    cases hw
+    case intro
+      have hsucc : Nat.succ neg = neg + 1 := Eq.symm Nat (neg + 1) (Nat.succ neg) (nat_add_one_right neg)
+      have hswap1 : Nat.succ neg + w = (neg + 1) + w := congrArg Nat Nat (fun (t : Nat) => t + w) (Nat.succ neg) (neg + 1) hsucc
+      have hswap2 : (neg + 1) + w = neg + (w + 1) := by
+        solve poly
+      have hp : pos = neg + (w + 1) := by
+        calc
+          pos = Nat.succ neg + w := h'1
+          _ = (neg + 1) + w := hswap1
+          _ = neg + (w + 1) := hswap2
+      have hcross : pos + 0 = (w + 1) + neg := by
+        calc
+          pos + 0 = pos := Nat.add_zero pos
+          _ = neg + (w + 1) := hp
+          _ = (w + 1) + neg := Nat.add_comm neg (w + 1)
+      have hposq : Nat.le 1 (w + 1) := nat_le_add_right_explicit w 1
+      have hboth : And (Nat.le 1 (w + 1)) (Z.eqv (Z.mk pos neg) (Z.ofNat (w + 1))) := And.intro (Nat.le 1 (w + 1)) (Z.eqv (Z.mk pos neg) (Z.ofNat (w + 1))) hposq hcross
+      exact Exists.intro Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv (Z.mk pos neg) (Z.ofNat k))) (w + 1) hboth
+
+theorem z_lt_mul_pos_right (given x y z : Z) : Z.lt x y -> Z.lt Z.zero z -> Z.lt (Z.mul x z) (Z.mul y z) := by
+  intro hxy
+  intro hz
+  have hex : Exists Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv z (Z.ofNat k))) := z_pos_eqv_ofNat_pos z hz
+  cases hex
+  case intro
+    cases h
+    case intro
+      have hk : Z.lt (Z.mul x (Z.ofNat w)) (Z.mul y (Z.ofNat w)) := z_lt_mul_ofNat_right_pos x y w left hxy
+      have hxz : Z.eqv (Z.mul x z) (Z.mul x (Z.ofNat w)) := z_mul_eqv_congr x x z (Z.ofNat w) (z_eqv_refl x) right
+      have hyz : Z.eqv (Z.mul y z) (Z.mul y (Z.ofNat w)) := z_mul_eqv_congr y y z (Z.ofNat w) (z_eqv_refl y) right
+      have hxeq : Z.eqv (Z.mul x (Z.ofNat w)) (Z.mul x z) := z_eqv_symm (Z.mul x z) (Z.mul x (Z.ofNat w)) hxz
+      have hyeq : Z.eqv (Z.mul y (Z.ofNat w)) (Z.mul y z) := z_eqv_symm (Z.mul y z) (Z.mul y (Z.ofNat w)) hyz
+      have hleft : Z.lt (Z.mul x z) (Z.mul y (Z.ofNat w)) := Z.lt_congr_left (Z.mul x (Z.ofNat w)) (Z.mul x z) (Z.mul y (Z.ofNat w)) hxeq hk
+      exact z_lt_eqv_congr_right (Z.mul x z) (Z.mul y (Z.ofNat w)) (Z.mul y z) hyeq hleft
+
+theorem z_lt_zero_ofNat_pos (given k : Nat) : Nat.le 1 k -> Z.lt Z.zero (Z.ofNat k) := by
+  intro hk
+  have hkk0 : k = k + 0 := Eq.symm Nat (k + 0) k (Nat.add_zero k)
+  exact nat_le_eq_congr_right k (k + 0) 1 hkk0 hk

@@ -437,3 +437,53 @@ theorem rat_le_mul_nonneg_right (given x y z : Rat) : Rat.le x y -> Rat.le Rat.z
     solve z
   have hleft : Z.le (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) := Z.le_congr_left (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) hl hs2
   exact z_le_eqv_congr_right (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul y.num z.num) (Z.ofNat (x.den * z.den))) hr hleft
+
+theorem z_pos_of_rat_zero_lt (given z : Rat) : Rat.lt Rat.zero z -> Z.lt Z.zero z.num := by
+  intro h
+  have hl : Z.eqv (Z.mul Z.zero (Z.ofNat z.den)) Z.zero := by
+    solve z
+  have hr : Z.eqv (Z.mul z.num (Z.ofNat 1)) z.num := by
+    solve z
+  have hleft : Z.lt Z.zero (Z.mul z.num (Z.ofNat 1)) := Z.lt_congr_left (Z.mul Z.zero (Z.ofNat z.den)) Z.zero (Z.mul z.num (Z.ofNat 1)) hl h
+  exact z_lt_eqv_congr_right Z.zero (Z.mul z.num (Z.ofNat 1)) z.num hr hleft
+
+theorem rat_lt_mul_pos_right_valid (given x y z : Rat) : Rat.valid z -> Rat.lt x y -> Rat.lt Rat.zero z -> Rat.lt (Rat.mul x z) (Rat.mul y z) := by
+  intro hvz
+  intro hxy
+  intro hz
+  have hznum : Z.lt Z.zero z.num := z_pos_of_rat_zero_lt z hz
+  have hs1 : Z.lt (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) := z_lt_mul_pos_right (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)) z.num hxy hznum
+  have hs2 : Z.lt (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) := z_lt_mul_ofNat_right_pos (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) z.den hvz hs1
+  have hl : Z.eqv (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) := by
+    solve z
+  have hr : Z.eqv (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul y.num z.num) (Z.ofNat (x.den * z.den))) := by
+    solve z
+  have hleft : Z.lt (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) := Z.lt_congr_left (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) hl hs2
+  exact z_lt_eqv_congr_right (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul y.num z.num) (Z.ofNat (x.den * z.den))) hr hleft
+
+theorem rat_pos_reciprocal_exists (given b : Rat) : Rat.valid b -> Rat.lt Rat.zero b -> Exists Rat (fun (r : Rat) => And (Rat.valid r) (And (Rat.lt Rat.zero r) (Rat.eqv (Rat.mul b r) Rat.one))) := by
+  intro hvb
+  intro hbpos
+  have hzb : Z.lt Z.zero b.num := z_pos_of_rat_zero_lt b hbpos
+  have hex : Exists Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv b.num (Z.ofNat k))) := z_pos_eqv_ofNat_pos b.num hzb
+  cases hex
+  case intro
+    cases h
+    case intro
+      have hnumpos : Z.lt Z.zero (Z.ofNat b.den) := z_lt_zero_ofNat_pos b.den hvb
+      have hzl : Z.eqv (Z.mul Z.zero (Z.ofNat w)) Z.zero := by
+        solve z
+      have hzr : Z.eqv (Z.ofNat b.den) (Z.mul (Z.ofNat b.den) (Z.ofNat 1)) := by
+        solve z
+      have hnumscaled : Z.lt Z.zero (Z.mul (Z.ofNat b.den) (Z.ofNat 1)) := z_lt_eqv_congr_right Z.zero (Z.ofNat b.den) (Z.mul (Z.ofNat b.den) (Z.ofNat 1)) hzr hnumpos
+      have hrpos : Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w) := Z.lt_congr_left (Z.mul Z.zero (Z.ofNat w)) Z.zero (Z.mul (Z.ofNat b.den) (Z.ofNat 1)) hzl hnumscaled
+      have hscale : Z.eqv (Z.mul b.num (Z.ofNat b.den)) (Z.mul (Z.ofNat w) (Z.ofNat b.den)) := z_mul_eqv_congr b.num (Z.ofNat w) (Z.ofNat b.den) (Z.ofNat b.den) right (z_eqv_refl (Z.ofNat b.den))
+      have hleftsimp : Z.eqv (Z.mul (Z.mul b.num (Z.ofNat b.den)) (Z.ofNat 1)) (Z.mul b.num (Z.ofNat b.den)) := by
+        solve z
+      have hrighttarget : Z.eqv (Z.mul (Z.ofNat w) (Z.ofNat b.den)) (Z.mul Z.one (Z.ofNat (b.den * w))) := by
+        solve z
+      have hleftcore : Z.eqv (Z.mul (Z.mul b.num (Z.ofNat b.den)) (Z.ofNat 1)) (Z.mul (Z.ofNat w) (Z.ofNat b.den)) := z_eqv_trans (Z.mul (Z.mul b.num (Z.ofNat b.den)) (Z.ofNat 1)) (Z.mul b.num (Z.ofNat b.den)) (Z.mul (Z.ofNat w) (Z.ofNat b.den)) hleftsimp hscale
+      have hrinv : Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one := z_eqv_trans (Z.mul (Z.mul b.num (Z.ofNat b.den)) (Z.ofNat 1)) (Z.mul (Z.ofNat w) (Z.ofNat b.den)) (Z.mul Z.one (Z.ofNat (b.den * w))) hleftcore hrighttarget
+      have hrinner : And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one) := And.intro (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one) hrpos hrinv
+      have hrall : And (Nat.le 1 w) (And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one)) := And.intro (Nat.le 1 w) (And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one)) left hrinner
+      exact Exists.intro Rat (fun (r : Rat) => And (Rat.valid r) (And (Rat.lt Rat.zero r) (Rat.eqv (Rat.mul b r) Rat.one))) (Rat.mk (Z.ofNat b.den) w) hrall
