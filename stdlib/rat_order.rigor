@@ -623,3 +623,20 @@ theorem rat_product_le_scaled_bound_valid (given a c B d q : Rat) : Rat.valid a 
   have hvbd : Rat.valid (Rat.mul B d) := Rat.mul_valid B d hvb hvd
   have hprod : Rat.le (Rat.mul a c) (Rat.mul B d) := rat_le_eqv_congr_right (Rat.mul a c) (Rat.mul d B) (Rat.mul B d) hvac hvdb hvbd hcomm hprod0
   exact rat_le_trans_valid (Rat.mul a c) (Rat.mul B d) q hvac hvbd hvq hprod hscale
+
+theorem rat_add_quarters_lt_eps_valid (given a b eps : Rat) : Rat.valid a -> Rat.valid b -> Rat.valid eps -> Rat.lt Rat.zero eps -> Rat.le a (rat_half (rat_half eps)) -> Rat.le b (rat_half (rat_half eps)) -> Rat.lt (Rat.add a b) eps := by
+  intro hva
+  intro hvb
+  intro hveps
+  intro heps
+  intro ha
+  intro hb
+  have hsumle : Rat.le (Rat.add a b) (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) := rat_le_add a (rat_half (rat_half eps)) b (rat_half (rat_half eps)) ha hb
+  have hvhalf : Rat.valid (rat_half eps) := rat_half_valid eps hveps
+  have hvq : Rat.valid (rat_half (rat_half eps)) := rat_half_valid (rat_half eps) hvhalf
+  have hvab : Rat.valid (Rat.add a b) := Rat.add_valid a b hva hvb
+  have hvqq : Rat.valid (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) := Rat.add_valid (rat_half (rat_half eps)) (rat_half (rat_half eps)) hvq hvq
+  have hqq : Rat.eqv (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) (rat_half eps) := rat_half_add (rat_half eps)
+  have hlehalf : Rat.le (Rat.add a b) (rat_half eps) := rat_le_eqv_congr_right (Rat.add a b) (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) (rat_half eps) hvab hvqq hvhalf hqq hsumle
+  have hhlt : Rat.lt (rat_half eps) eps := rat_half_lt_self_pos eps hveps heps
+  exact rat_le_lt_trans_valid (Rat.add a b) (rat_half eps) eps hvab hvhalf hveps hlehalf hhlt
