@@ -412,3 +412,28 @@ theorem rat_abs_add_one_pos (given a : Rat) : Rat.valid a -> Rat.lt Rat.zero (Ra
   have hvzero : Rat.valid Rat.zero := Nat.le.refl 1
   have hvsum : Rat.valid (Rat.add (Rat.abs a) Rat.one) := Rat.add_valid (Rat.abs a) Rat.one hvabs hvone
   exact rat_lt_le_trans_valid Rat.zero Rat.one (Rat.add (Rat.abs a) Rat.one) hvzero hvone hvsum h01 hle
+
+theorem rat_abs_mul (given x y : Rat) : Rat.abs (Rat.mul x y) = Rat.mul (Rat.abs x) (Rat.abs y) := by
+  exact congrArg Z Rat (fun (t : Z) => Rat.mk t (x.den * y.den)) (Z.abs (Z.mul x.num y.num)) (Z.mul (Z.abs x.num) (Z.abs y.num)) (z_abs_mul x.num y.num)
+
+theorem z_nonneg_of_rat_zero_le (given z : Rat) : Rat.le Rat.zero z -> Z.le Z.zero z.num := by
+  intro h
+  have hl : Z.eqv (Z.mul Z.zero (Z.ofNat z.den)) Z.zero := by
+    solve z
+  have hr : Z.eqv (Z.mul z.num (Z.ofNat 1)) z.num := by
+    solve z
+  have hleft : Z.le Z.zero (Z.mul z.num (Z.ofNat 1)) := Z.le_congr_left (Z.mul Z.zero (Z.ofNat z.den)) Z.zero (Z.mul z.num (Z.ofNat 1)) hl h
+  exact z_le_eqv_congr_right Z.zero (Z.mul z.num (Z.ofNat 1)) z.num hr hleft
+
+theorem rat_le_mul_nonneg_right (given x y z : Rat) : Rat.le x y -> Rat.le Rat.zero z -> Rat.le (Rat.mul x z) (Rat.mul y z) := by
+  intro hxy
+  intro hz
+  have hznum : Z.le Z.zero z.num := z_nonneg_of_rat_zero_le z hz
+  have hs1 : Z.le (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) := z_le_mul_nonneg_right (Z.mul x.num (Z.ofNat y.den)) (Z.mul y.num (Z.ofNat x.den)) z.num hxy hznum
+  have hs2 : Z.le (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) := z_le_mul_ofNat_right (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) z.den hs1
+  have hl : Z.eqv (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) := by
+    solve z
+  have hr : Z.eqv (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul y.num z.num) (Z.ofNat (x.den * z.den))) := by
+    solve z
+  have hleft : Z.le (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) := Z.le_congr_left (Z.mul (Z.mul (Z.mul x.num (Z.ofNat y.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) hl hs2
+  exact z_le_eqv_congr_right (Z.mul (Z.mul x.num z.num) (Z.ofNat (y.den * z.den))) (Z.mul (Z.mul (Z.mul y.num (Z.ofNat x.den)) z.num) (Z.ofNat z.den)) (Z.mul (Z.mul y.num z.num) (Z.ofNat (x.den * z.den))) hr hleft
