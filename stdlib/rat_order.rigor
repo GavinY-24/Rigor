@@ -487,3 +487,47 @@ theorem rat_pos_reciprocal_exists (given b : Rat) : Rat.valid b -> Rat.lt Rat.ze
       have hrinner : And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one) := And.intro (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one) hrpos hrinv
       have hrall : And (Nat.le 1 w) (And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one)) := And.intro (Nat.le 1 w) (And (Rat.lt Rat.zero (Rat.mk (Z.ofNat b.den) w)) (Rat.eqv (Rat.mul b (Rat.mk (Z.ofNat b.den) w)) Rat.one)) left hrinner
       exact Exists.intro Rat (fun (r : Rat) => And (Rat.valid r) (And (Rat.lt Rat.zero r) (Rat.eqv (Rat.mul b r) Rat.one))) (Rat.mk (Z.ofNat b.den) w) hrall
+
+theorem rat_mul_eqv_congr (given x1 x2 y1 y2 : Rat) : Rat.eqv x1 x2 -> Rat.eqv y1 y2 -> Rat.eqv (Rat.mul x1 y1) (Rat.mul x2 y2) := by
+  intro h1
+  intro h2
+  have hprod : Z.eqv (Z.mul (Z.mul x1.num (Z.ofNat x2.den)) (Z.mul y1.num (Z.ofNat y2.den))) (Z.mul (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y2.num (Z.ofNat y1.den))) := z_mul_eqv_congr (Z.mul x1.num (Z.ofNat x2.den)) (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y1.num (Z.ofNat y2.den)) (Z.mul y2.num (Z.ofNat y1.den)) h1 h2
+  have hl : Z.eqv (Z.mul (Z.mul x1.num y1.num) (Z.ofNat (x2.den * y2.den))) (Z.mul (Z.mul x1.num (Z.ofNat x2.den)) (Z.mul y1.num (Z.ofNat y2.den))) := by
+    solve z
+  have hr : Z.eqv (Z.mul (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y2.num (Z.ofNat y1.den))) (Z.mul (Z.mul x2.num y2.num) (Z.ofNat (x1.den * y1.den))) := by
+    solve z
+  have hleft : Z.eqv (Z.mul (Z.mul x1.num y1.num) (Z.ofNat (x2.den * y2.den))) (Z.mul (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y2.num (Z.ofNat y1.den))) := z_eqv_trans (Z.mul (Z.mul x1.num y1.num) (Z.ofNat (x2.den * y2.den))) (Z.mul (Z.mul x1.num (Z.ofNat x2.den)) (Z.mul y1.num (Z.ofNat y2.den))) (Z.mul (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y2.num (Z.ofNat y1.den))) hl hprod
+  exact z_eqv_trans (Z.mul (Z.mul x1.num y1.num) (Z.ofNat (x2.den * y2.den))) (Z.mul (Z.mul x2.num (Z.ofNat x1.den)) (Z.mul y2.num (Z.ofNat y1.den))) (Z.mul (Z.mul x2.num y2.num) (Z.ofNat (x1.den * y1.den))) hleft hr
+
+theorem rat_mul_comm_eqv (given x y : Rat) : Rat.eqv (Rat.mul x y) (Rat.mul y x) := by
+  solve rat
+
+theorem rat_le_mul_nonneg_left_valid (given x y z : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid z -> Rat.le x y -> Rat.le Rat.zero z -> Rat.le (Rat.mul z x) (Rat.mul z y) := by
+  intro hvx
+  intro hvy
+  intro hvz
+  intro hxy
+  intro hz
+  have hr : Rat.le (Rat.mul x z) (Rat.mul y z) := rat_le_mul_nonneg_right x y z hxy hz
+  have hvxz : Rat.valid (Rat.mul x z) := Rat.mul_valid x z hvx hvz
+  have hvyz : Rat.valid (Rat.mul y z) := Rat.mul_valid y z hvy hvz
+  have hvzx : Rat.valid (Rat.mul z x) := Rat.mul_valid z x hvz hvx
+  have hvzy : Rat.valid (Rat.mul z y) := Rat.mul_valid z y hvz hvy
+  have hlx : Rat.eqv (Rat.mul x z) (Rat.mul z x) := rat_mul_comm_eqv x z
+  have hry : Rat.eqv (Rat.mul y z) (Rat.mul z y) := rat_mul_comm_eqv y z
+  have hleft : Rat.le (Rat.mul z x) (Rat.mul y z) := rat_le_eqv_congr_left (Rat.mul x z) (Rat.mul z x) (Rat.mul y z) hvxz hvzx hvyz hlx hr
+  exact rat_le_eqv_congr_right (Rat.mul z x) (Rat.mul y z) (Rat.mul z y) hvzx hvyz hvzy hry hleft
+
+theorem rat_mul_le_mul_nonneg_valid (given a b c d : Rat) : Rat.valid a -> Rat.valid b -> Rat.valid c -> Rat.valid d -> Rat.le Rat.zero a -> Rat.le Rat.zero c -> Rat.le a b -> Rat.le c d -> Rat.le (Rat.mul a c) (Rat.mul b d) := by
+  intro hva
+  intro hvb
+  intro hvc
+  intro hvd
+  intro ha
+  intro hc
+  intro hab
+  intro hcd
+  have h1 : Rat.le (Rat.mul a c) (Rat.mul b c) := rat_le_mul_nonneg_right a b c hab hc
+  have hb0 : Rat.le Rat.zero b := rat_le_trans_valid Rat.zero a b (Nat.le.refl 1) hva hvb ha hab
+  have h2 : Rat.le (Rat.mul b c) (Rat.mul b d) := rat_le_mul_nonneg_left_valid c d b hvc hvd hvb hcd hb0
+  exact rat_le_trans_valid (Rat.mul a c) (Rat.mul b c) (Rat.mul b d) (Rat.mul_valid a c hva hvc) (Rat.mul_valid b c hvb hvc) (Rat.mul_valid b d hvb hvd) h1 h2
