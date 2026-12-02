@@ -640,3 +640,113 @@ theorem rat_add_quarters_lt_eps_valid (given a b eps : Rat) : Rat.valid a -> Rat
   have hlehalf : Rat.le (Rat.add a b) (rat_half eps) := rat_le_eqv_congr_right (Rat.add a b) (Rat.add (rat_half (rat_half eps)) (rat_half (rat_half eps))) (rat_half eps) hvab hvqq hvhalf hqq hsumle
   have hhlt : Rat.lt (rat_half eps) eps := rat_half_lt_self_pos eps hveps heps
   exact rat_le_lt_trans_valid (Rat.add a b) (rat_half eps) eps hvab hvhalf hveps hlehalf hhlt
+
+theorem rat_eqv_of_eq (given a b : Rat) : a = b -> Rat.eqv a b := by
+  intro h
+  cases h
+  case refl
+    exact rat_eqv_refl a
+
+theorem rat_abs_mul_le_scaled_bound_valid (given u v B d q : Rat) : Rat.valid u -> Rat.valid v -> Rat.valid B -> Rat.valid d -> Rat.valid q -> Rat.lt (Rat.abs u) d -> Rat.lt (Rat.abs v) B -> Rat.le (Rat.mul B d) q -> Rat.le (Rat.abs (Rat.mul u v)) q := by
+  intro hvu
+  intro hvv
+  intro hvb
+  intro hvd
+  intro hvq
+  intro hu
+  intro hv
+  intro hscale
+  have hule : Rat.le (Rat.abs u) d := rat_lt_implies_le (Rat.abs u) d hu
+  have hvle : Rat.le (Rat.abs v) B := rat_lt_implies_le (Rat.abs v) B hv
+  have haunneg : Rat.le Rat.zero (Rat.abs u) := Rat.abs_nonneg u
+  have havnneg : Rat.le Rat.zero (Rat.abs v) := Rat.abs_nonneg v
+  have hvau : Rat.valid (Rat.abs u) := rat_abs_valid u hvu
+  have hvav : Rat.valid (Rat.abs v) := rat_abs_valid v hvv
+  have hprod : Rat.le (Rat.mul (Rat.abs u) (Rat.abs v)) q := rat_product_le_scaled_bound_valid (Rat.abs u) (Rat.abs v) B d q hvau hvav hvb hvd hvq haunneg havnneg hule hvle hscale
+  have hraw : Rat.abs (Rat.mul u v) = Rat.mul (Rat.abs u) (Rat.abs v) := rat_abs_mul u v
+  have heq0 : Rat.eqv (Rat.abs (Rat.mul u v)) (Rat.mul (Rat.abs u) (Rat.abs v)) := rat_eqv_of_eq (Rat.abs (Rat.mul u v)) (Rat.mul (Rat.abs u) (Rat.abs v)) hraw
+  have heq : Rat.eqv (Rat.mul (Rat.abs u) (Rat.abs v)) (Rat.abs (Rat.mul u v)) := rat_eqv_symm (Rat.abs (Rat.mul u v)) (Rat.mul (Rat.abs u) (Rat.abs v)) heq0
+  have hvprod : Rat.valid (Rat.mul (Rat.abs u) (Rat.abs v)) := Rat.mul_valid (Rat.abs u) (Rat.abs v) hvau hvav
+  have hvabsprod : Rat.valid (Rat.abs (Rat.mul u v)) := rat_abs_valid (Rat.mul u v) (Rat.mul_valid u v hvu hvv)
+  exact rat_le_eqv_congr_left (Rat.mul (Rat.abs u) (Rat.abs v)) (Rat.abs (Rat.mul u v)) q hvprod hvabsprod hvq heq hprod
+
+theorem rat_sub_mul_right (given a b c : Rat) : Rat.eqv (Rat.mul (Rat.sub a b) c) (Rat.sub (Rat.mul a c) (Rat.mul b c)) := by
+  solve rat
+
+theorem rat_mul_sub_left (given a b c : Rat) : Rat.eqv (Rat.mul a (Rat.sub b c)) (Rat.sub (Rat.mul a b) (Rat.mul a c)) := by
+  solve rat
+
+theorem rat_sub_sub_collapse (given a c d : Rat) : Rat.eqv (Rat.add (Rat.sub a c) (Rat.sub c d)) (Rat.sub a d) := by
+  solve rat
+
+theorem rat_mul_sub_decompose_valid (given xm xn ym yn : Rat) : Rat.valid xm -> Rat.valid xn -> Rat.valid ym -> Rat.valid yn -> Rat.eqv (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) := by
+  intro hvxm
+  intro hvxn
+  intro hvym
+  intro hvyn
+  have hd1 : Rat.eqv (Rat.mul (Rat.sub xm xn) ym) (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) := rat_sub_mul_right xm xn ym
+  have hd2 : Rat.eqv (Rat.mul xn (Rat.sub ym yn)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn)) := rat_mul_sub_left xn ym yn
+  have hsum : Rat.eqv (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) (Rat.add (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn))) := rat_add_eqv_congr (Rat.mul (Rat.sub xm xn) ym) (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.mul xn (Rat.sub ym yn)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn)) hd1 hd2
+  have hcol : Rat.eqv (Rat.add (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn))) (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) := rat_sub_sub_collapse (Rat.mul xm ym) (Rat.mul xn ym) (Rat.mul xn yn)
+  have hvdx : Rat.valid (Rat.sub xm xn) := rat_sub_valid xm xn hvxm hvxn
+  have hvdy : Rat.valid (Rat.sub ym yn) := rat_sub_valid ym yn hvym hvyn
+  have hvt1 : Rat.valid (Rat.mul (Rat.sub xm xn) ym) := Rat.mul_valid (Rat.sub xm xn) ym hvdx hvym
+  have hvt2 : Rat.valid (Rat.mul xn (Rat.sub ym yn)) := Rat.mul_valid xn (Rat.sub ym yn) hvxn hvdy
+  have hvrhs : Rat.valid (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) := Rat.add_valid (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)) hvt1 hvt2
+  have hvxmym : Rat.valid (Rat.mul xm ym) := Rat.mul_valid xm ym hvxm hvym
+  have hvxnym : Rat.valid (Rat.mul xn ym) := Rat.mul_valid xn ym hvxn hvym
+  have hvxnyn : Rat.valid (Rat.mul xn yn) := Rat.mul_valid xn yn hvxn hvyn
+  have hvs1 : Rat.valid (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) := rat_sub_valid (Rat.mul xm ym) (Rat.mul xn ym) hvxmym hvxnym
+  have hvs2 : Rat.valid (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn)) := rat_sub_valid (Rat.mul xn ym) (Rat.mul xn yn) hvxnym hvxnyn
+  have hvmid : Rat.valid (Rat.add (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn))) := Rat.add_valid (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn)) hvs1 hvs2
+  have hvprod : Rat.valid (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) := rat_sub_valid (Rat.mul xm ym) (Rat.mul xn yn) hvxmym hvxnyn
+  have hright : Rat.eqv (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) := rat_eqv_trans (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) (Rat.add (Rat.sub (Rat.mul xm ym) (Rat.mul xn ym)) (Rat.sub (Rat.mul xn ym) (Rat.mul xn yn))) (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) hvrhs hvmid hvprod hsum hcol
+  exact rat_eqv_symm (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) hright
+
+theorem rat_mul_abs_sub_lt_eps_valid (given xm xn ym yn dx dy Bx By eps : Rat) : Rat.valid xm -> Rat.valid xn -> Rat.valid ym -> Rat.valid yn -> Rat.valid dx -> Rat.valid dy -> Rat.valid Bx -> Rat.valid By -> Rat.valid eps -> Rat.lt Rat.zero eps -> Rat.lt (Rat.abs (Rat.sub xm xn)) dx -> Rat.lt (Rat.abs (Rat.sub ym yn)) dy -> Rat.lt (Rat.abs xn) Bx -> Rat.lt (Rat.abs ym) By -> Rat.le (Rat.mul By dx) (rat_half (rat_half eps)) -> Rat.le (Rat.mul Bx dy) (rat_half (rat_half eps)) -> Rat.lt (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) eps := by
+  intro hvxm
+  intro hvxn
+  intro hvym
+  intro hvyn
+  intro hvdx
+  intro hvdy
+  intro hvbx
+  intro hvby
+  intro hveps
+  intro heps
+  intro hdx
+  intro hdy
+  intro hxb
+  intro hyb
+  intro hscalex
+  intro hscaley
+  have hdecomp : Rat.eqv (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) := rat_mul_sub_decompose_valid xm xn ym yn hvxm hvxn hvym hvyn
+  have hrew : Rat.eqv (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) := rat_abs_eqv_congr (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) hdecomp
+  have htri : Rat.le (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) (Rat.add (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn)))) := rat_abs_add_triangle (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))
+  have hvsubx : Rat.valid (Rat.sub xm xn) := rat_sub_valid xm xn hvxm hvxn
+  have hvsuby : Rat.valid (Rat.sub ym yn) := rat_sub_valid ym yn hvym hvyn
+  have hvq : Rat.valid (rat_half (rat_half eps)) := rat_half_valid (rat_half eps) (rat_half_valid eps hveps)
+  have hterm1 : Rat.le (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (rat_half (rat_half eps)) := rat_abs_mul_le_scaled_bound_valid (Rat.sub xm xn) ym By dx (rat_half (rat_half eps)) hvsubx hvym hvby hvdx hvq hdx hyb hscalex
+  have hterm2pre : Rat.le (Rat.abs (Rat.mul (Rat.sub ym yn) xn)) (rat_half (rat_half eps)) := rat_abs_mul_le_scaled_bound_valid (Rat.sub ym yn) xn Bx dy (rat_half (rat_half eps)) hvsuby hvxn hvbx hvdy hvq hdy hxb hscaley
+  have hcommterm2 : Rat.eqv (Rat.mul (Rat.sub ym yn) xn) (Rat.mul xn (Rat.sub ym yn)) := rat_mul_comm_eqv (Rat.sub ym yn) xn
+  have habscommterm2 : Rat.eqv (Rat.abs (Rat.mul (Rat.sub ym yn) xn)) (Rat.abs (Rat.mul xn (Rat.sub ym yn))) := rat_abs_eqv_congr (Rat.mul (Rat.sub ym yn) xn) (Rat.mul xn (Rat.sub ym yn)) hcommterm2
+  have hvterm2preval : Rat.valid (Rat.mul (Rat.sub ym yn) xn) := Rat.mul_valid (Rat.sub ym yn) xn hvsuby hvxn
+  have hvterm2val0 : Rat.valid (Rat.mul xn (Rat.sub ym yn)) := Rat.mul_valid xn (Rat.sub ym yn) hvxn hvsuby
+  have hvabst2pre : Rat.valid (Rat.abs (Rat.mul (Rat.sub ym yn) xn)) := rat_abs_valid (Rat.mul (Rat.sub ym yn) xn) hvterm2preval
+  have hvabst2raw : Rat.valid (Rat.abs (Rat.mul xn (Rat.sub ym yn))) := rat_abs_valid (Rat.mul xn (Rat.sub ym yn)) hvterm2val0
+  have hterm2 : Rat.le (Rat.abs (Rat.mul xn (Rat.sub ym yn))) (rat_half (rat_half eps)) := rat_le_eqv_congr_left (Rat.abs (Rat.mul (Rat.sub ym yn) xn)) (Rat.abs (Rat.mul xn (Rat.sub ym yn))) (rat_half (rat_half eps)) hvabst2pre hvabst2raw hvq habscommterm2 hterm2pre
+  have hvxmym : Rat.valid (Rat.mul xm ym) := Rat.mul_valid xm ym hvxm hvym
+  have hvxnyn : Rat.valid (Rat.mul xn yn) := Rat.mul_valid xn yn hvxn hvyn
+  have hvprodsub : Rat.valid (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) := rat_sub_valid (Rat.mul xm ym) (Rat.mul xn yn) hvxmym hvxnyn
+  have hvabsprodsub : Rat.valid (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) := rat_abs_valid (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn)) hvprodsub
+  have hvterm1val : Rat.valid (Rat.mul (Rat.sub xm xn) ym) := Rat.mul_valid (Rat.sub xm xn) ym hvsubx hvym
+  have hvterm2val : Rat.valid (Rat.mul xn (Rat.sub ym yn)) := Rat.mul_valid xn (Rat.sub ym yn) hvxn hvsuby
+  have hvtermssumval : Rat.valid (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) := Rat.add_valid (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)) hvterm1val hvterm2val
+  have hvabssum : Rat.valid (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) := rat_abs_valid (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn))) hvtermssumval
+  have hvabst1 : Rat.valid (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) := rat_abs_valid (Rat.mul (Rat.sub xm xn) ym) hvterm1val
+  have hvabst2 : Rat.valid (Rat.abs (Rat.mul xn (Rat.sub ym yn))) := rat_abs_valid (Rat.mul xn (Rat.sub ym yn)) hvterm2val
+  have hsumlt : Rat.lt (Rat.add (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn)))) eps := rat_add_quarters_lt_eps_valid (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn))) eps hvabst1 hvabst2 hveps heps hterm1 hterm2
+  have hvabsadd : Rat.valid (Rat.add (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn)))) := Rat.add_valid (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn))) hvabst1 hvabst2
+  have htrlt : Rat.lt (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) eps := rat_le_lt_trans_valid (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) (Rat.add (Rat.abs (Rat.mul (Rat.sub xm xn) ym)) (Rat.abs (Rat.mul xn (Rat.sub ym yn)))) eps hvabssum hvabsadd hveps htri hsumlt
+  have hrewsym : Rat.eqv (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) := rat_eqv_symm (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) hrew
+  exact rat_lt_eqv_congr_left (Rat.abs (Rat.add (Rat.mul (Rat.sub xm xn) ym) (Rat.mul xn (Rat.sub ym yn)))) (Rat.abs (Rat.sub (Rat.mul xm ym) (Rat.mul xn yn))) eps hvabssum hvabsprodsub hveps hrewsym htrlt
