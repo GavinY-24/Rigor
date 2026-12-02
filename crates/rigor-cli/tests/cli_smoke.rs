@@ -326,6 +326,50 @@ fn rat_order_library_builds_and_verifies_independently() {
 }
 
 #[test]
+fn complex_example_builds_and_verifies_independently() {
+    let dir = workdir("complex");
+    let bundle = dir.join("complex.rigorb");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/complex.rigor"
+    );
+    let out = rigor()
+        .args(["build", source, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn independent_checker_revalidates_universe_scope_after_cache_hits() {
     let checker_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ref_checker");
     let code = r#"

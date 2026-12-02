@@ -207,3 +207,24 @@ theorem real_constseq_cauchy (given q : Rat) : Rat.valid q -> Real.isCauchy (Rea
   exact Exists.intro Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((Real.constSeq q) m) ((Real.constSeq q) n))) eps) 0 hbound
 
 def Real.ofRat (given q : Rat) (given hq : Rat.valid q) : Real := Real.mk (Real.constSeq q) (real_constseq_valid q hq) (real_constseq_cauchy q hq)
+
+theorem real_neg_one_mul_left (given x : Real) : Real.eq (Real.mul (Real.neg Real.one) x) (Real.neg x) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.mul (Rat.neg Rat.one) ((x.seq) n)) (Rat.neg ((x.seq) n))) Rat.zero
+  solve rat
+
+theorem real_neg_congr (given x1 x2 : Real) : Real.eq x1 x2 -> Real.eq (Real.neg x1) (Real.neg x2) := by
+  intro hx
+  have hleft0 : Real.eq (Real.mul (Real.neg Real.one) x1) (Real.neg x1) := real_neg_one_mul_left x1
+  have hleft : Real.eq (Real.neg x1) (Real.mul (Real.neg Real.one) x1) := real_eq_symm (Real.mul (Real.neg Real.one) x1) (Real.neg x1) hleft0
+  have hmid : Real.eq (Real.mul (Real.neg Real.one) x1) (Real.mul (Real.neg Real.one) x2) := real_mul_congr (Real.neg Real.one) (Real.neg Real.one) x1 x2 (real_eq_refl (Real.neg Real.one)) hx
+  have hright : Real.eq (Real.mul (Real.neg Real.one) x2) (Real.neg x2) := real_neg_one_mul_left x2
+  have htail : Real.eq (Real.mul (Real.neg Real.one) x1) (Real.neg x2) := real_eq_trans (Real.mul (Real.neg Real.one) x1) (Real.mul (Real.neg Real.one) x2) (Real.neg x2) hmid hright
+  exact real_eq_trans (Real.neg x1) (Real.mul (Real.neg Real.one) x1) (Real.neg x2) hleft htail
+
+theorem real_sub_congr (given x1 x2 y1 y2 : Real) : Real.eq x1 x2 -> Real.eq y1 y2 -> Real.eq (Real.sub x1 y1) (Real.sub x2 y2) := by
+  intro hx
+  intro hy
+  have hneg : Real.eq (Real.neg y1) (Real.neg y2) := real_neg_congr y1 y2 hy
+  exact real_add_congr x1 x2 (Real.neg y1) (Real.neg y2) hx hneg

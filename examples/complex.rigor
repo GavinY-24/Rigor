@@ -1,0 +1,11 @@
+module Examples.Complex
+import Rigor.Complex
+
+theorem complex_add_comm_example (given z w : Complex) : Complex.eq (Complex.add z w) (Complex.add w z) := by
+  exact complex_add_comm z w
+
+theorem complex_mul_comm_example (given z w : Complex) : Complex.eq (Complex.mul z w) (Complex.mul w z) := by
+  exact complex_mul_comm z w
+
+theorem complex_mul_one_right_example (given z : Complex) : Complex.eq (Complex.mul z Complex.one) z := by
+  exact complex_mul_one_right z
