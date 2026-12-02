@@ -326,6 +326,48 @@ fn rat_order_library_builds_and_verifies_independently() {
 }
 
 #[test]
+fn independent_checker_revalidates_universe_scope_after_cache_hits() {
+    let checker_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ref_checker");
+    let code = r#"
+import rigor_check
+
+kernel = rigor_check.Kernel()
+shared = ("sort", ("param", 0))
+specs = [
+    {
+        "name": name,
+        "kind": rigor_check.DECL_INDUCTIVE,
+        "level_params": level_params,
+        "ty": shared,
+        "num_params": 0,
+        "ctors": [],
+        "block": "scope-cache-regression",
+        "hint": 0,
+    }
+    for name, level_params in [("GoodU", ["u"]), ("BadU", [])]
+]
+try:
+    kernel.admit_block(specs)
+except rigor_check.KError as exc:
+    assert "universe parameter out of scope" in str(exc), exc
+else:
+    raise SystemExit("invalid inductive was admitted")
+"#;
+    let out = Command::new("python3")
+        .arg("-c")
+        .arg(code)
+        .env("PYTHONPATH", checker_dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "scope regression test failed: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn import_resolution_handles_stdio_order_comments_and_checkout_paths() {
     let dir = workdir("imports");
     let bundle = dir.join("pipe.rigorb");

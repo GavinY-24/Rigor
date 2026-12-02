@@ -636,6 +636,11 @@ class Kernel:
         self.ctx_key_to_id.clear()
         self.ctx_refs.clear()
 
+    def set_level_scope(self, scope):
+        if scope != self.level_scope:
+            self.reset_term_caches()
+        self.level_scope = scope
+
     def intern_term(self, e):
         ident = id(e)
         self.term_refs[ident] = e
@@ -1215,7 +1220,7 @@ class Kernel:
 
     def admit_value_decl(self, d):
         self.reset_term_caches()
-        self.level_scope = len(d["level_params"])
+        self.set_level_scope(len(d["level_params"]))
         # the type must be a type
         s = self.infer([], d["ty"])
         if s[0] != "sort":
@@ -1268,7 +1273,7 @@ class Kernel:
                ("npi", "q", napp(("nc", "Quot", (u,)), alpha, r), napp(("nv", "β"), ("nv", "q")))))),
         )
         for name, lps, ty in [("Quot", ["u"], quot_ty), ("Quot.mk", ["u"], mk_ty), ("Quot.lift", ["u", "v"], lift_ty), ("Quot.ind", ["u"], ind_ty)]:
-            self.level_scope = len(lps)
+            self.set_level_scope(len(lps))
             db = named_to_db(ty, [])
             s = self.infer([], db)
             if s[0] != "sort":
@@ -1283,7 +1288,7 @@ class Kernel:
         block_id = specs[0]["block"]
         members = []
         for s in specs:
-            self.level_scope = len(s["level_params"])
+            self.set_level_scope(len(s["level_params"]))
             st = self.infer([], s["ty"])
             if st[0] != "sort":
                 raise KError(f"{s['name']}: inductive type is not a Sort")
@@ -1320,7 +1325,7 @@ class Kernel:
                 }
             )
             for ci, (cname, cty, _) in enumerate(s["ctors"]):
-                self.level_scope = len(s["level_params"])
+                self.set_level_scope(len(s["level_params"]))
                 cbinders, _ = pi_telescope(cty)
                 self.add_decl(
                     {
@@ -1335,7 +1340,7 @@ class Kernel:
                 )
         # validate constructors
         for s, info in zip(specs, members):
-            self.level_scope = len(s["level_params"])
+            self.set_level_scope(len(s["level_params"]))
             for cname, cty, _ in s["ctors"]:
                 s_ty = self.infer([], cty)
                 if s_ty[0] != "sort":
@@ -1524,7 +1529,7 @@ class Kernel:
         for j in reversed(range(len(param_names))):
             result = ("npi", param_names[j], tm["param_tys"][j][1], result)
 
-        self.level_scope = len(tm["level_params"]) + 1
+        self.set_level_scope(len(tm["level_params"]) + 1)
         return named_to_db(result, [])
 
     def _ih_type(self, fty, mem_data):
