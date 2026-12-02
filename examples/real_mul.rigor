@@ -1,0 +1,8 @@
+module Examples.RealMul
+import Rigor.RealMul
+
+theorem real_mul_bundled_cauchy (given x y : Real) : Real.isCauchy (Real.mul x y).seq := by
+  exact (Real.mul x y).cauchy
+
+theorem real_mul_one_cauchy (given x : Real) : Real.isCauchy (Real.mul x Real.one).seq := by
+  exact (Real.mul x Real.one).cauchy

@@ -1,0 +1,63 @@
+module Rigor.RealMul
+import Rigor.RealAdd
+
+theorem real_mulseq_cauchy (given x y : Real) : Real.isCauchy (Real.mulSeq x y) := by
+  show forall (eps : Rat), Rat.valid eps -> Rat.lt Rat.zero eps -> Exists Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((Real.mulSeq x y) m) ((Real.mulSeq x y) n))) eps)
+  intro eps
+  intro hveps
+  intro heps
+  have htx : Exists Nat (fun (n0 : Nat) => And (Rat.lt Rat.zero (Rat.add Rat.one (Rat.abs ((x.seq) n0)))) (forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.abs ((x.seq) n)) (Rat.add Rat.one (Rat.abs ((x.seq) n0))))) := real_tail_bound x
+  have hty : Exists Nat (fun (n0 : Nat) => And (Rat.lt Rat.zero (Rat.add Rat.one (Rat.abs ((y.seq) n0)))) (forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.abs ((y.seq) n)) (Rat.add Rat.one (Rat.abs ((y.seq) n0))))) := real_tail_bound y
+  cases htx
+  case intro
+    cases hty
+    case intro
+      cases h
+      case intro
+        cases h'1
+        case intro
+          have hvabx0 : Rat.valid (Rat.abs ((x.seq) w)) := rat_abs_valid ((x.seq) w) (x.valid w)
+          have hvbx : Rat.valid (Rat.add Rat.one (Rat.abs ((x.seq) w))) := Rat.add_valid Rat.one (Rat.abs ((x.seq) w)) (Nat.le.refl 1) hvabx0
+          have hvaby0 : Rat.valid (Rat.abs ((y.seq) w'1)) := rat_abs_valid ((y.seq) w'1) (y.valid w'1)
+          have hvby : Rat.valid (Rat.add Rat.one (Rat.abs ((y.seq) w'1))) := Rat.add_valid Rat.one (Rat.abs ((y.seq) w'1)) (Nat.le.refl 1) hvaby0
+          have hxs : Exists Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul (Rat.add Rat.one (Rat.abs ((y.seq) w'1))) d) (rat_half (rat_half eps)))))) := rat_small_positive_scale_exists eps (Rat.add Rat.one (Rat.abs ((y.seq) w'1))) hveps hvby heps left'1
+          have hys : Exists Rat (fun (d : Rat) => And (Rat.valid d) (And (Rat.lt Rat.zero d) (Rat.le (Rat.mul (Rat.add Rat.one (Rat.abs ((x.seq) w))) d) (rat_half (rat_half eps)))))) := rat_small_positive_scale_exists eps (Rat.add Rat.one (Rat.abs ((x.seq) w))) hveps hvbx heps left
+          cases hxs
+          case intro
+            cases h'2
+            case intro
+              cases right'2
+              case intro
+                cases hys
+                case intro
+                  cases h'3
+                  case intro
+                    cases right'4
+                    case intro
+                      have hxc0 : Exists Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((x.seq) m) ((x.seq) n))) w'2) := x.cauchy w'2 left'2 left'3
+                      have hyc0 : Exists Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((y.seq) m) ((y.seq) n))) w'3) := y.cauchy w'3 left'4 left'5
+                      cases hxc0
+                      case intro
+                        cases hyc0
+                        case intro
+                          have hbound : forall (m n : Nat), Nat.le (w + (w'1 + (w'4 + w'5))) m -> Nat.le (w + (w'1 + (w'4 + w'5))) n -> Rat.lt (Rat.abs (Rat.sub (Rat.mul ((x.seq) m) ((y.seq) m)) (Rat.mul ((x.seq) n) ((y.seq) n)))) eps := by
+                            intro m
+                            intro n
+                            intro hm
+                            intro hn
+                            have hwxm : Nat.le w m := Nat.le_trans w (w + (w'1 + (w'4 + w'5))) m (nat_le_sum4_first w w'1 w'4 w'5) hm
+                            have hwxn : Nat.le w n := Nat.le_trans w (w + (w'1 + (w'4 + w'5))) n (nat_le_sum4_first w w'1 w'4 w'5) hn
+                            have hwym : Nat.le w'1 m := Nat.le_trans w'1 (w + (w'1 + (w'4 + w'5))) m (nat_le_sum4_second w w'1 w'4 w'5) hm
+                            have hwy0n : Nat.le w'1 n := Nat.le_trans w'1 (w + (w'1 + (w'4 + w'5))) n (nat_le_sum4_second w w'1 w'4 w'5) hn
+                            have hnxm : Nat.le w'4 m := Nat.le_trans w'4 (w + (w'1 + (w'4 + w'5))) m (nat_le_sum4_third w w'1 w'4 w'5) hm
+                            have hnxn : Nat.le w'4 n := Nat.le_trans w'4 (w + (w'1 + (w'4 + w'5))) n (nat_le_sum4_third w w'1 w'4 w'5) hn
+                            have hnym : Nat.le w'5 m := Nat.le_trans w'5 (w + (w'1 + (w'4 + w'5))) m (nat_le_sum4_fourth w w'1 w'4 w'5) hm
+                            have hnyn : Nat.le w'5 n := Nat.le_trans w'5 (w + (w'1 + (w'4 + w'5))) n (nat_le_sum4_fourth w w'1 w'4 w'5) hn
+                            have hxclose : Rat.lt (Rat.abs (Rat.sub ((x.seq) m) ((x.seq) n))) w'2 := h'4 m n hnxm hnxn
+                            have hyclose : Rat.lt (Rat.abs (Rat.sub ((y.seq) m) ((y.seq) n))) w'3 := h'5 m n hnym hnyn
+                            have hxbound : Rat.lt (Rat.abs ((x.seq) n)) (Rat.add Rat.one (Rat.abs ((x.seq) w))) := right n hwxn
+                            have hybound : Rat.lt (Rat.abs ((y.seq) m)) (Rat.add Rat.one (Rat.abs ((y.seq) w'1))) := right'1 m hwym
+                            exact rat_mul_abs_sub_lt_eps_valid ((x.seq) m) ((x.seq) n) ((y.seq) m) ((y.seq) n) w'2 w'3 (Rat.add Rat.one (Rat.abs ((x.seq) w))) (Rat.add Rat.one (Rat.abs ((y.seq) w'1))) eps (x.valid m) (x.valid n) (y.valid m) (y.valid n) left'2 left'4 hvbx hvby hveps heps hxclose hyclose hxbound hybound right'3 right'5
+                          exact Exists.intro Nat (fun (n0 : Nat) => forall (m n : Nat), Nat.le n0 m -> Nat.le n0 n -> Rat.lt (Rat.abs (Rat.sub ((Real.mulSeq x y) m) ((Real.mulSeq x y) n))) eps) (w + (w'1 + (w'4 + w'5))) hbound
+
+def Real.mul (given x y : Real) : Real := Real.mk (Real.mulSeq x y) (Real.mulSeq_valid x y x.valid y.valid) (real_mulseq_cauchy x y)
