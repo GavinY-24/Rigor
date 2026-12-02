@@ -12,3 +12,6 @@ theorem real_mul_congruent_example (given x1 x2 y1 y2 : Real) : Real.eq x1 x2 ->
 
 theorem real_ofrat_cauchy (given q : Rat) (given hq : Rat.valid q) : Real.isCauchy (Real.ofRat q hq).seq := by
   exact (Real.ofRat q hq).cauchy
+
+theorem real_mul_add_left_solver_example (given x y z : Real) : Real.eq (Real.mul x (Real.add y z)) (Real.add (Real.mul x y) (Real.mul x z)) := by
+  solve real

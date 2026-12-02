@@ -1922,6 +1922,42 @@ impl Elab {
         }
     }
 
+    fn real_pointwise_term(e: &NExpr, index: &NExpr) -> Result<NExpr, String> {
+        let (head, args) = spine(e);
+        if let NExpr::Const(name, _) = &head {
+            let binary = |op: &str| -> Result<NExpr, String> {
+                if args.len() != 2 {
+                    return Err(format!("solve real: malformed {name} application"));
+                }
+                Ok(apps(
+                    NExpr::const_(op),
+                    &[
+                        Self::real_pointwise_term(&args[0], index)?,
+                        Self::real_pointwise_term(&args[1], index)?,
+                    ],
+                ))
+            };
+            match (name.as_str(), args.len()) {
+                ("Real.add", 2) => return binary("Rat.add"),
+                ("Real.sub", 2) => return binary("Rat.sub"),
+                ("Real.mul", 2) => return binary("Rat.mul"),
+                ("Real.neg", 1) => {
+                    return Ok(apps(
+                        NExpr::const_("Rat.neg"),
+                        &[Self::real_pointwise_term(&args[0], index)?],
+                    ))
+                }
+                ("Real.zero", 0) => return Ok(NExpr::const_("Rat.zero")),
+                ("Real.one", 0) => return Ok(NExpr::const_("Rat.one")),
+                _ => {}
+            }
+        }
+        Ok(NExpr::app(
+            NExpr::Proj("Real".to_string(), 0, Rc::new(e.clone())),
+            index.clone(),
+        ))
+    }
+
     fn tactic_solve(&mut self, state: &mut ProofState, kind: &SolveKind) -> EResult<()> {
         let goal = self.focused_goal(state)?;
         match kind {
@@ -1990,6 +2026,33 @@ impl Elab {
                     )
                 };
                 let proof = z_eqv_proof(&lhs, &rhs)?;
+                self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
+                self.set_assign(state, goal.id, proof);
+                state.refocus();
+                Ok(())
+            }
+            SolveKind::Real => {
+                let (head, args) = spine(&goal.target);
+                match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Real.eq" => {}
+                    _ => return Err("solve real: goal is not a Real.eq".into()),
+                }
+                let mut forbidden: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
+                forbidden.extend(all_names(&goal.target));
+                let mut index_name = "__real_n".to_string();
+                while forbidden.contains(&index_name) {
+                    index_name.push('_');
+                }
+                let index = NExpr::var(&index_name);
+                let lhs_point = Self::real_pointwise_term(&args[0], &index)?;
+                let rhs_point = Self::real_pointwise_term(&args[1], &index)?;
+                let diff = apps(NExpr::const_("Rat.sub"), &[lhs_point, rhs_point]);
+                let pointwise = rat_eqv_proof(&diff, &NExpr::const_("Rat.zero"))?;
+                let pointwise = NExpr::lam(&index_name, NExpr::const_("Nat"), pointwise);
+                let proof = apps(
+                    NExpr::const_("real_eq_of_pointwise_sub_zero"),
+                    &[args[0].clone(), args[1].clone(), pointwise],
+                );
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();

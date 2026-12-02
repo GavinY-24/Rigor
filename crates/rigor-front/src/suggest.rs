@@ -117,6 +117,13 @@ pub fn suggest_goal(elab: &Elab, goal: &Goal) -> Vec<Suggestion> {
         }
     }
 
+    {
+        let (head, args) = spine(&goal.target);
+        if matches!(&head, NExpr::Const(n, _) if n == "Real.eq") && args.len() == 2 {
+            push(suggestion("solve real", "pointwise rational ring certificate for a Cauchy-real equality", 94));
+        }
+    }
+
     if matches!(&goal.target, NExpr::Const(n, _) if n == "True") {
         push(suggestion("trivial", "the goal is True", 100));
     }

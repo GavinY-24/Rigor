@@ -86,6 +86,7 @@ pub enum SolveKind {
     Poly,
     Rat,
     Z,
+    Real,
     Farkas(Vec<BigUint>),
     Sat,
 }

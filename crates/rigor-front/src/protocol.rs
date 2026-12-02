@@ -285,6 +285,9 @@ impl Machine {
                 };
                 let tac = match plugin.as_str() {
                     "poly" => Tactic::Solve(SolveKind::Poly),
+                    "rat" => Tactic::Solve(SolveKind::Rat),
+                    "z" => Tactic::Solve(SolveKind::Z),
+                    "real" => Tactic::Solve(SolveKind::Real),
                     "sat" => Tactic::Solve(SolveKind::Sat),
                     "farkas" => {
                         let mut mults = Vec::new();
