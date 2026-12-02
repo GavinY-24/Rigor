@@ -1,0 +1,20 @@
+module Examples.RatTriangle
+import Rigor.RatOrder
+
+theorem triangle_is_available (given x y : Rat) : Rat.le (Rat.abs (x + y)) (Rat.abs x + Rat.abs y) := by
+  exact rat_abs_add_triangle x y
+
+theorem integer_triangle_is_available (given x y : Z) : Z.le (Z.abs (Z.add x y)) (Z.add (Z.abs x) (Z.abs y)) := by
+  exact z_abs_add x y
+
+theorem integer_abs_scaling_is_available (given x : Z) (given k : Nat) : Z.abs (Z.mul x (Z.ofNat k)) = Z.mul (Z.abs x) (Z.ofNat k) := by
+  exact z_abs_mul_ofNat x k
+
+theorem strict_addition_is_available (given x y z w : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid z -> Rat.valid w -> Rat.lt x y -> Rat.lt z w -> Rat.lt (x + z) (y + w) := by
+  intro hvx
+  intro hvy
+  intro hvz
+  intro hvw
+  intro h1
+  intro h2
+  exact rat_lt_add_valid x y z w hvx hvy hvz hvw h1 h2

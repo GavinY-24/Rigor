@@ -503,7 +503,26 @@ pub fn verify_bundle(
     // ---- declaration checking (serial fast path or level-parallel) ----
     let mut group_results: HashMap<usize, GroupResult> = HashMap::new();
     let mut total_steps: u64 = 0;
-    let use_parallel = opts.workers > 1 && graph.groups.len() > 1;
+    let levels = dependency_levels(&graph, &order);
+    // Level-parallel checking re-verifies each group's ancestor closure in
+    // that group's worker. This is only worthwhile for sufficiently shallow,
+    // wide dependency graphs; in ordinary libraries most declarations share
+    // long dependency prefixes, so the duplicated closure work quickly dwarfs
+    // the parallel gain and can make more workers much slower. Estimate the
+    // duplicated admissions up front and keep the serial kernel in that case.
+    let max_level_width = levels.iter().map(|l| l.len()).max().unwrap_or(0);
+    let parallel_admissions: usize = graph
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(g, _)| ancestors(&graph, g).len() + 1)
+        .sum();
+    let serial_admissions = graph.groups.len();
+    let duplicated_work = parallel_admissions.saturating_sub(serial_admissions);
+    let use_parallel = opts.workers > 1
+        && graph.groups.len() > 1
+        && max_level_width > 1
+        && duplicated_work <= serial_admissions;
 
     // Groups in (or downstream of) a dependency cycle fail individually;
     // everything else is still admitted and covered per root.
@@ -561,7 +580,6 @@ pub fn verify_bundle(
         // Level-parallel: each group is verified in a fresh kernel containing
         // exactly its ancestor closure (admitted in topo order). Worker order
         // cannot affect logical results; commits happen only after all pass.
-        let levels = dependency_levels(&graph, &order);
         let ancestors_of: HashMap<usize, BTreeSet<usize>> = graph
             .groups
             .iter()

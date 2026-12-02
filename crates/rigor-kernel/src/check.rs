@@ -10,8 +10,9 @@ use crate::env::{CtorInfo, Decl, DeclKind, Env, InductiveInfo, RecursorInfo, Red
 use crate::expr::{pi_telescope, spine, BinderInfo, Expr, ExprArena, ExprId, NameArena, NameId};
 use crate::level::Level;
 use rigor_spec::BigUint;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub enum KernelError {
@@ -86,6 +87,9 @@ pub struct Kernel {
     pub env: Env,
     pub budget: Budget,
     pub quot_used: bool,
+    infer_cache: HashMap<(ExprId, Vec<(ExprId, Option<ExprId>)>), ExprId>,
+    conv_cache: HashMap<(ExprId, ExprId, Vec<(ExprId, Option<ExprId>)>), bool>,
+    check_cache: HashMap<(ExprId, ExprId, Vec<(ExprId, Option<ExprId>)>), ()>,
 }
 
 impl Default for Kernel {
@@ -102,6 +106,9 @@ impl Kernel {
             env: Env::new(),
             budget: Budget::default(),
             quot_used: false,
+            infer_cache: HashMap::new(),
+            conv_cache: HashMap::new(),
+            check_cache: HashMap::new(),
         }
     }
 
@@ -164,6 +171,19 @@ impl Kernel {
     // ---------- typing ----------
 
     pub fn infer(&mut self, ctx: &Context, e: ExprId) -> KResult<ExprId> {
+        let key = (
+            e,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if let Some(hit) = self.infer_cache.get(&key) {
+            return Ok(*hit);
+        }
+        let out = self.infer_uncached(ctx, e)?;
+        self.infer_cache.insert(key, out);
+        Ok(out)
+    }
+
+    fn infer_uncached(&mut self, ctx: &Context, e: ExprId) -> KResult<ExprId> {
         self.budget.tick()?;
         match self.arena.get_clone(e) {
             Expr::BVar(i) => {
@@ -339,6 +359,20 @@ impl Kernel {
 
     pub fn check(&mut self, ctx: &Context, e: ExprId, expected: ExprId) -> KResult<()> {
         self.budget.tick()?;
+        let key = (
+            e,
+            expected,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if self.check_cache.contains_key(&key) {
+            return Ok(());
+        }
+        self.check_uncached(ctx, e, expected)?;
+        self.check_cache.insert(key, ());
+        Ok(())
+    }
+
+    fn check_uncached(&mut self, ctx: &Context, e: ExprId, expected: ExprId) -> KResult<()> {
         // Lambda against a Pi type: check body under the binder directly so
         // dependent codomains line up.
         if let Expr::Lam(name, _, dom, body) = self.arena.get_clone(e) {
@@ -468,7 +502,7 @@ impl Kernel {
                     Expr::Const(name, levels) => {
                         // Nat literal acceleration (must agree with the recursor
                         // definitions of these constants; tested against them).
-                        if let Some(r) = self.nat_literal_op(name, &args) {
+                        if let Some(r) = self.nat_literal_op(ctx, name, &args) {
                             return Ok(r);
                         }
                         if let Some(decl) = self.env.get(name).cloned() {
@@ -564,20 +598,77 @@ impl Kernel {
         }
     }
 
-    fn nat_literal_op(&mut self, name: NameId, args: &[ExprId]) -> Option<ExprId> {
+    fn expr_is_closed_at(&self, e: ExprId, depth: u32) -> bool {
+        match self.arena.get_clone(e) {
+            Expr::BVar(i) => i < depth,
+            Expr::Pi(_, _, a, b) | Expr::Lam(_, _, a, b) => {
+                self.expr_is_closed_at(a, depth) && self.expr_is_closed_at(b, depth + 1)
+            }
+            Expr::App(a, b) => {
+                self.expr_is_closed_at(a, depth) && self.expr_is_closed_at(b, depth)
+            }
+            Expr::Let(_, t, v, b) => {
+                self.expr_is_closed_at(t, depth)
+                    && self.expr_is_closed_at(v, depth)
+                    && self.expr_is_closed_at(b, depth + 1)
+            }
+            Expr::Proj(_, _, a) => self.expr_is_closed_at(a, depth),
+            _ => true,
+        }
+    }
+
+    fn expr_is_closed(&self, e: ExprId) -> bool {
+        self.expr_is_closed_at(e, 0)
+    }
+
+    fn nat_literal_op(&mut self, ctx: &Context, name: NameId, args: &[ExprId]) -> Option<ExprId> {
         let n = self.names.display(name);
         let lit = |k: &mut Self, e: ExprId| -> Option<BigUint> {
             match k.arena.get_clone(e) {
                 Expr::LitNat(v) => Some(v),
-                _ => None,
+                _ => {
+                    // Arithmetic operands are usually nested closed arithmetic
+                    // (`x*y + z*w`). Reduce closed strict subterms before giving
+                    // up; otherwise the outer operation unfolds to Nat.rec and
+                    // materializes unary chains even though every operand is a
+                    // small binary literal. Open operands are left for the
+                    // recursor semantics so lazy cases can discard them.
+                    if !k.expr_is_closed(e) {
+                        return None;
+                    }
+                    let w = k.whnf(ctx, e).ok()?;
+                    match k.arena.get_clone(w) {
+                        Expr::LitNat(v) => Some(v),
+                        _ => None,
+                    }
+                }
             }
         };
+        if n == "Nat.mul" && args.len() >= 2 {
+            if let Expr::LitNat(v) = self.arena.get_clone(args[0]) {
+                if v.is_zero() {
+                    // Nat.mul recurses on its first argument, so zero discards
+                    // the second without evaluating it. This is both the
+                    // recursor semantics and an important laziness optimization.
+                    let mut rest = self.arena.intern(Expr::LitNat(BigUint::zero()));
+                    for &a in args.iter().skip(2) {
+                        rest = self.arena.app(rest, a);
+                    }
+                    return Some(rest);
+                }
+            }
+        }
         let result: BigUint = match n.as_str() {
             "Nat.add" if args.len() >= 2 => {
                 lit(self, args[0])?.add(&lit(self, args[1])?)
             }
             "Nat.mul" if args.len() >= 2 => {
-                lit(self, args[0])?.mul(&lit(self, args[1])?)
+                let a = lit(self, args[0])?;
+                if a.is_zero() {
+                    BigUint::zero()
+                } else {
+                    a.mul(&lit(self, args[1])?)
+                }
             }
             "Nat.sub" if args.len() >= 2 => {
                 let a = lit(self, args[0])?;
@@ -589,12 +680,17 @@ impl Kernel {
                 }
             }
             "Nat.pow" if args.len() >= 2 => {
-                let a = lit(self, args[0])?;
+                // Power recurses on the exponent, so exponent zero discards
+                // the base without evaluating it.
                 let b = lit(self, args[1])?.to_u64()?;
-                if b > 10_000 {
-                    return None;
+                if b == 0 {
+                    BigUint::one()
+                } else {
+                    if b > 10_000 {
+                        return None;
+                    }
+                    lit(self, args[0])?.pow(b)
                 }
-                a.pow(b)
             }
             "Nat.div" if args.len() >= 2 => {
                 let a = lit(self, args[0])?;
@@ -869,25 +965,33 @@ impl Kernel {
     /// Recursor applications on literals are fully evaluated (whnf at the head
     /// of each subterm), so `Nat.add 2 Nat.zero` and the literal `2` agree.
     pub fn nat_value(&mut self, ctx: &Context, e: ExprId) -> KResult<Option<BigUint>> {
-        let w = self.whnf(ctx, e)?;
-        match self.arena.get_clone(w) {
-            Expr::LitNat(v) => Ok(Some(v)),
-            Expr::Const(n, _) if self.names.display(n) == "Nat.zero" => Ok(Some(BigUint::zero())),
-            Expr::App(_, _) => {
-                let (head, args) = spine(&self.arena, w);
-                if args.len() == 1 {
-                    if let Expr::Const(n, _) = self.arena.get_clone(head) {
-                        if self.names.display(n) == "Nat.succ" {
-                            return Ok(match self.nat_value(ctx, args[0])? {
-                                Some(v) => Some(v.add(&BigUint::one())),
-                                None => None,
-                            });
+        // Iterative by design: recursor reduction can legitimately materialize
+        // long zero/succ chains for moderate literals, and a recursive walk of
+        // such a chain overflows the native stack before conversion finishes.
+        let mut cur = e;
+        let mut offset = BigUint::zero();
+        loop {
+            let w = self.whnf(ctx, cur)?;
+            match self.arena.get_clone(w) {
+                Expr::LitNat(v) => return Ok(Some(v.add(&offset))),
+                Expr::Const(n, _) if self.names.display(n) == "Nat.zero" => {
+                    return Ok(Some(offset));
+                }
+                Expr::App(_, _) => {
+                    let (head, args) = spine(&self.arena, w);
+                    if args.len() == 1 {
+                        if let Expr::Const(n, _) = self.arena.get_clone(head) {
+                            if self.names.display(n) == "Nat.succ" {
+                                offset = offset.add(&BigUint::one());
+                                cur = args[0];
+                                continue;
+                            }
                         }
                     }
+                    return Ok(None);
                 }
-                Ok(None)
+                _ => return Ok(None),
             }
-            _ => Ok(None),
         }
     }
 
@@ -898,6 +1002,24 @@ impl Kernel {
         if a == b {
             return Ok(true);
         }
+        let key = (
+            a,
+            b,
+            ctx.iter().map(|l| (l.ty, l.value)).collect::<Vec<_>>(),
+        );
+        if let Some(&hit) = self.conv_cache.get(&key) {
+            return Ok(hit);
+        }
+        let out = self.is_def_eq_uncached(ctx, a, b)?;
+        // Negative conversion facts are not monotone in an interactive kernel:
+        // admitting a new definition can make a formerly stuck constant reduce.
+        if out {
+            self.conv_cache.insert(key, out);
+        }
+        Ok(out)
+    }
+
+    fn is_def_eq_uncached(&mut self, ctx: &Context, a: ExprId, b: ExprId) -> KResult<bool> {
         let aw = self.whnf(ctx, a)?;
         let bw = self.whnf(ctx, b)?;
         if aw == bw {
@@ -1808,13 +1930,13 @@ fn ih_type_for(fty: &NExpr, members: &[(String, usize)]) -> Option<NExpr> {
     let mut cur = fty.clone();
     loop {
         match cur {
-            NExpr::Pi(n, _, d, c) => { binders.push((n, *d)); cur = *c; }
+            NExpr::Pi(n, _, d, c) => { binders.push((n, (*d).clone())); cur = (*c).clone(); }
             _ => break,
         }
     }
     let mut head = cur.clone();
     let mut args: Vec<NExpr> = Vec::new();
-    while let NExpr::App(f, a) = head { args.push(*a); head = *f; }
+    while let NExpr::App(f, a) = head { args.push((*a).clone()); head = (*f).clone(); }
     args.reverse();
     let member_idx = match &head {
         NExpr::Const(n, _) => members.iter().position(|m| &m.0 == n)?,
@@ -1842,20 +1964,20 @@ pub fn subst_named_var(e: &NExpr, from: &str, to: &str) -> NExpr {
         NExpr::App(f, a) => NExpr::app(subst_named_var(f, from, to), subst_named_var(a, from, to)),
         NExpr::Pi(n, info, d, c) => {
             let d2 = subst_named_var(d, from, to);
-            if n == from { NExpr::Pi(n.clone(), *info, Box::new(d2), c.clone()) }
-            else { NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst_named_var(c, from, to))) }
+            if n == from { NExpr::Pi(n.clone(), *info, Rc::new(d2), c.clone()) }
+            else { NExpr::Pi(n.clone(), *info, Rc::new(d2), Rc::new(subst_named_var(c, from, to))) }
         }
         NExpr::Lam(n, info, d, b) => {
             let d2 = subst_named_var(d, from, to);
-            if n == from { NExpr::Lam(n.clone(), *info, Box::new(d2), b.clone()) }
-            else { NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst_named_var(b, from, to))) }
+            if n == from { NExpr::Lam(n.clone(), *info, Rc::new(d2), b.clone()) }
+            else { NExpr::Lam(n.clone(), *info, Rc::new(d2), Rc::new(subst_named_var(b, from, to))) }
         }
         NExpr::Let(n, t, v, b) => {
             let t2 = subst_named_var(t, from, to);
             let v2 = subst_named_var(v, from, to);
-            if n == from { NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), b.clone()) }
-            else { NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), Box::new(subst_named_var(b, from, to))) }
+            if n == from { NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), b.clone()) }
+            else { NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), Rc::new(subst_named_var(b, from, to))) }
         }
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst_named_var(t, from, to))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst_named_var(t, from, to))),
     }
 }

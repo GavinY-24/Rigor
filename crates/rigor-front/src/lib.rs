@@ -13,7 +13,7 @@ pub mod protocol;
 pub mod suggest;
 
 pub use ast::*;
-pub use elab::{Elab, ProofState};
+pub use elab::{fill_inferred_level_holes, Elab, ProofState};
 pub use parser::{parse_source, parse_tactics_text};
 
 use rigor_certificates::bootstrap_kernel;
@@ -71,7 +71,7 @@ fn prove_decl(
 ) -> Result<(Vec<elab::CtxLocal>, NExpr, NExpr), String> {
     let ctx = elaborate_telescope(elab, telescope)?;
     let mut obs = Vec::new();
-    let target = elab.elaborate(&ctx, target_st, &mut obs)?;
+    let target = fill_inferred_level_holes(&elab.elaborate(&ctx, target_st, &mut obs)?);
     let mut state = ProofState::new(ctx.clone(), target.clone());
     for (octx, oty) in obs {
         state.add_goal(octx, oty, "denominator_nonzero".to_string());
@@ -93,7 +93,7 @@ fn prove_decl(
         return Err(format!("'{name}' has {} open goal(s): {}", open.len(), desc.join("; ")));
     }
     let root = state.goals[0].clone();
-    let proof_open = state.assemble(&root)?;
+    let proof_open = fill_inferred_level_holes(&state.assemble(&root)?);
     Ok((ctx, target, proof_open))
 }
 
@@ -153,7 +153,7 @@ pub fn compile_with(source: &str, challenge_policy: &str) -> Result<CompiledModu
                     TheoremProof::Term(t) => {
                         let ctx = elaborate_telescope(&mut elab, telescope)?;
                         let mut obs = Vec::new();
-                        let val_open = elab.elaborate(&ctx, t, &mut obs)?;
+                        let val_open = fill_inferred_level_holes(&elab.elaborate(&ctx, t, &mut obs)?);
                         if !obs.is_empty() {
                             return Err(format!(
                                 "def '{name}': division creates a nonzero obligation that a definition cannot discharge; prove it in a theorem instead"

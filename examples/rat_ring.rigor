@@ -1,0 +1,13 @@
+module Examples.RatRing
+
+theorem add_comm (given x y : Rat) : Rat.eqv (x + y) (y + x) := by
+  solve rat
+
+theorem mul_comm (given x y : Rat) : Rat.eqv (x * y) (y * x) := by
+  solve rat
+
+theorem add_assoc (given x y z : Rat) : Rat.eqv ((x + y) + z) (x + (y + z)) := by
+  solve rat
+
+theorem half_plus_half : Rat.eqv (((Rat.ofNat 1) / (Rat.ofNat 2)) + ((Rat.ofNat 1) / (Rat.ofNat 2))) (Rat.ofNat 1) := by
+  solve rat

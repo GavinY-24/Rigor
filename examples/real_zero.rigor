@@ -1,0 +1,37 @@
+module Examples.RealZero
+
+theorem real_zero_eq_zero : Real.eq Real.zero Real.zero := by
+  exact Real.eq_zero_zero
+
+theorem complex_i_im : Complex.im Complex.i = Real.one := by
+  exact Complex.i_im
+
+theorem rat_abs_nonneg_example (given x : Rat) : Rat.le Rat.zero (Rat.abs x) := by
+  solve rat
+
+theorem rat_le_refl_example (given x : Rat) : Rat.le x x := by
+  exact Rat.le_refl x
+
+theorem rat_abs_nonneg_library_example (given x : Rat) : Rat.le Rat.zero (Rat.abs x) := by
+  exact Rat.abs_nonneg x
+
+theorem rat_square_nonneg_library_example (given x : Rat) : Rat.le Rat.zero (x * x) := by
+  exact Rat.square_nonneg x
+
+theorem rat_abs_neg_library_example (given x : Rat) : Rat.eqv (Rat.abs (Rat.neg x)) (Rat.abs x) := by
+  exact Rat.abs_neg x
+
+theorem real_addseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.addSeq x y n) := by
+  exact Real.addSeq_valid x y x.valid y.valid n
+
+theorem real_mulseq_valid_example (given x : Real) (given y : Real) (given n : Nat) : Rat.valid (Real.mulSeq x y n) := by
+  exact Real.mulSeq_valid x y x.valid y.valid n
+
+theorem real_negseq_valid_example (given x : Real) (given n : Nat) : Rat.valid (Real.negSeq x n) := by
+  exact Real.negSeq_valid x x.valid n
+
+theorem real_negseq_cauchy_example (given x : Real) : Real.isCauchy (Real.negSeq x) := by
+  exact Real.negSeq_cauchy x
+
+theorem real_neg_bundled_example (given x : Real) : Real.isCauchy (Real.neg x).seq := by
+  exact (Real.neg x).cauchy

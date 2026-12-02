@@ -209,7 +209,22 @@ impl ExprArena {
         if by == 0 {
             return e;
         }
-        match self.get_clone(e) {
+        let mut memo = HashMap::new();
+        self.shift_memo(e, by, cutoff, &mut memo)
+    }
+
+    fn shift_memo(
+        &mut self,
+        e: ExprId,
+        by: i64,
+        cutoff: u32,
+        memo: &mut HashMap<(ExprId, u32), ExprId>,
+    ) -> ExprId {
+        let key = (e, cutoff);
+        if let Some(&hit) = memo.get(&key) {
+            return hit;
+        }
+        let out = match self.get_clone(e) {
             Expr::BVar(i) => {
                 if i >= cutoff {
                     let ni = (i as i64 + by).max(0) as u32;
@@ -220,37 +235,54 @@ impl ExprArena {
             }
             Expr::Const(_, _) | Expr::Sort(_) | Expr::LitNat(_) | Expr::LitStr(_) => e,
             Expr::Pi(n, info, d, c) => {
-                let d2 = self.shift(d, by, cutoff);
-                let c2 = self.shift(c, by, cutoff + 1);
+                let d2 = self.shift_memo(d, by, cutoff, memo);
+                let c2 = self.shift_memo(c, by, cutoff + 1, memo);
                 self.pi(n, info, d2, c2)
             }
             Expr::Lam(n, info, d, b) => {
-                let d2 = self.shift(d, by, cutoff);
-                let b2 = self.shift(b, by, cutoff + 1);
+                let d2 = self.shift_memo(d, by, cutoff, memo);
+                let b2 = self.shift_memo(b, by, cutoff + 1, memo);
                 self.lam(n, info, d2, b2)
             }
             Expr::App(f, a) => {
-                let f2 = self.shift(f, by, cutoff);
-                let a2 = self.shift(a, by, cutoff);
+                let f2 = self.shift_memo(f, by, cutoff, memo);
+                let a2 = self.shift_memo(a, by, cutoff, memo);
                 self.app(f2, a2)
             }
             Expr::Let(n, t, v, b) => {
-                let t2 = self.shift(t, by, cutoff);
-                let v2 = self.shift(v, by, cutoff);
-                let b2 = self.shift(b, by, cutoff + 1);
+                let t2 = self.shift_memo(t, by, cutoff, memo);
+                let v2 = self.shift_memo(v, by, cutoff, memo);
+                let b2 = self.shift_memo(b, by, cutoff + 1, memo);
                 self.intern(Expr::Let(n, t2, v2, b2))
             }
             Expr::Proj(s, i, t) => {
-                let t2 = self.shift(t, by, cutoff);
+                let t2 = self.shift_memo(t, by, cutoff, memo);
                 self.intern(Expr::Proj(s, i, t2))
             }
-        }
+        };
+        memo.insert(key, out);
+        out
     }
 
     /// Substitute `repl` for BVar(depth) at the current traversal depth,
     /// removing that binder (variables above it decrement).
     fn subst_at(&mut self, e: ExprId, depth: u32, repl: ExprId) -> ExprId {
-        match self.get_clone(e) {
+        let mut memo = HashMap::new();
+        self.subst_at_memo(e, depth, repl, &mut memo)
+    }
+
+    fn subst_at_memo(
+        &mut self,
+        e: ExprId,
+        depth: u32,
+        repl: ExprId,
+        memo: &mut HashMap<(ExprId, u32), ExprId>,
+    ) -> ExprId {
+        let key = (e, depth);
+        if let Some(&hit) = memo.get(&key) {
+            return hit;
+        }
+        let out = match self.get_clone(e) {
             Expr::BVar(i) => {
                 if i == depth {
                     self.shift(repl, depth as i64, 0)
@@ -262,31 +294,33 @@ impl ExprArena {
             }
             Expr::Const(_, _) | Expr::Sort(_) | Expr::LitNat(_) | Expr::LitStr(_) => e,
             Expr::Pi(n, info, d, c) => {
-                let d2 = self.subst_at(d, depth, repl);
-                let c2 = self.subst_at(c, depth + 1, repl);
+                let d2 = self.subst_at_memo(d, depth, repl, memo);
+                let c2 = self.subst_at_memo(c, depth + 1, repl, memo);
                 self.pi(n, info, d2, c2)
             }
             Expr::Lam(n, info, d, b) => {
-                let d2 = self.subst_at(d, depth, repl);
-                let b2 = self.subst_at(b, depth + 1, repl);
+                let d2 = self.subst_at_memo(d, depth, repl, memo);
+                let b2 = self.subst_at_memo(b, depth + 1, repl, memo);
                 self.lam(n, info, d2, b2)
             }
             Expr::App(f, a) => {
-                let f2 = self.subst_at(f, depth, repl);
-                let a2 = self.subst_at(a, depth, repl);
+                let f2 = self.subst_at_memo(f, depth, repl, memo);
+                let a2 = self.subst_at_memo(a, depth, repl, memo);
                 self.app(f2, a2)
             }
             Expr::Let(n, t, v, b) => {
-                let t2 = self.subst_at(t, depth, repl);
-                let v2 = self.subst_at(v, depth, repl);
-                let b2 = self.subst_at(b, depth + 1, repl);
+                let t2 = self.subst_at_memo(t, depth, repl, memo);
+                let v2 = self.subst_at_memo(v, depth, repl, memo);
+                let b2 = self.subst_at_memo(b, depth + 1, repl, memo);
                 self.intern(Expr::Let(n, t2, v2, b2))
             }
             Expr::Proj(s, i, t) => {
-                let t2 = self.subst_at(t, depth, repl);
+                let t2 = self.subst_at_memo(t, depth, repl, memo);
                 self.intern(Expr::Proj(s, i, t2))
             }
-        }
+        };
+        memo.insert(key, out);
+        out
     }
 
     /// Instantiate the outermost binder: replace BVar(0), decrement others.
@@ -313,7 +347,22 @@ impl ExprArena {
     }
 
     fn instantiate(&mut self, e: ExprId, args: &[ExprId], depth: u32) -> ExprId {
-        match self.get_clone(e) {
+        let mut memo = HashMap::new();
+        self.instantiate_memo(e, args, depth, &mut memo)
+    }
+
+    fn instantiate_memo(
+        &mut self,
+        e: ExprId,
+        args: &[ExprId],
+        depth: u32,
+        memo: &mut HashMap<(ExprId, u32), ExprId>,
+    ) -> ExprId {
+        let key = (e, depth);
+        if let Some(&hit) = memo.get(&key) {
+            return hit;
+        }
+        let out = match self.get_clone(e) {
             Expr::BVar(i) => {
                 if i < depth {
                     e
@@ -329,31 +378,33 @@ impl ExprArena {
             }
             Expr::Const(_, _) | Expr::Sort(_) | Expr::LitNat(_) | Expr::LitStr(_) => e,
             Expr::Pi(n, info, d, c) => {
-                let d2 = self.instantiate(d, args, depth);
-                let c2 = self.instantiate(c, args, depth + 1);
+                let d2 = self.instantiate_memo(d, args, depth, memo);
+                let c2 = self.instantiate_memo(c, args, depth + 1, memo);
                 self.pi(n, info, d2, c2)
             }
             Expr::Lam(n, info, d, b) => {
-                let d2 = self.instantiate(d, args, depth);
-                let b2 = self.instantiate(b, args, depth + 1);
+                let d2 = self.instantiate_memo(d, args, depth, memo);
+                let b2 = self.instantiate_memo(b, args, depth + 1, memo);
                 self.lam(n, info, d2, b2)
             }
             Expr::App(f, a) => {
-                let f2 = self.instantiate(f, args, depth);
-                let a2 = self.instantiate(a, args, depth);
+                let f2 = self.instantiate_memo(f, args, depth, memo);
+                let a2 = self.instantiate_memo(a, args, depth, memo);
                 self.app(f2, a2)
             }
             Expr::Let(n, t, v, b) => {
-                let t2 = self.instantiate(t, args, depth);
-                let v2 = self.instantiate(v, args, depth);
-                let b2 = self.instantiate(b, args, depth + 1);
+                let t2 = self.instantiate_memo(t, args, depth, memo);
+                let v2 = self.instantiate_memo(v, args, depth, memo);
+                let b2 = self.instantiate_memo(b, args, depth + 1, memo);
                 self.intern(Expr::Let(n, t2, v2, b2))
             }
             Expr::Proj(s, i, t) => {
-                let t2 = self.instantiate(t, args, depth);
+                let t2 = self.instantiate_memo(t, args, depth, memo);
                 self.intern(Expr::Proj(s, i, t2))
             }
-        }
+        };
+        memo.insert(key, out);
+        out
     }
 
     /// Substitute universe levels inside an expression.

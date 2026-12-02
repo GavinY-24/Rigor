@@ -7,10 +7,12 @@
 use crate::ast::*;
 use rigor_certificates::linarith::{nat_farkas_proof, NatIneq};
 use rigor_certificates::poly::{poly_identity_proof, PolyExpr};
+use rigor_certificates::real::{rat_eqv_proof, rat_order_closed_proof, z_eqv_proof};
 use rigor_certificates::sat::{unsat_case_proof, Formula};
-use rigor_kernel::{lower, to_named, Context, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
+use rigor_kernel::{lower, to_named, Context, DeclKind, Expr, ExprId, Kernel, Level, LocalDecl, NExpr};
 use rigor_spec::BigUint;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
 // Named-term utilities
@@ -51,14 +53,107 @@ fn fv_into(e: &NExpr, out: &mut HashSet<String>) {
     }
 }
 
-fn fresh(base: &str, avoid: &HashSet<String>) -> String {
-    let mut cand = base.to_string();
-    let mut i = 0;
-    while avoid.contains(&cand) {
-        i += 1;
-        cand = format!("{base}{i}");
+
+fn all_names(e: &NExpr) -> HashSet<String> {
+    let mut out = HashSet::new();
+    all_names_into(e, &mut out);
+    out
+}
+
+fn all_names_into(e: &NExpr, out: &mut HashSet<String>) {
+    match e {
+        NExpr::Var(s) => {
+            out.insert(s.clone());
+        }
+        NExpr::App(f, a) => {
+            all_names_into(f, out);
+            all_names_into(a, out);
+        }
+        NExpr::Pi(n, _, d, c) | NExpr::Lam(n, _, d, c) => {
+            out.insert(n.clone());
+            all_names_into(d, out);
+            all_names_into(c, out);
+        }
+        NExpr::Let(n, t, v, b) => {
+            out.insert(n.clone());
+            all_names_into(t, out);
+            all_names_into(v, out);
+            all_names_into(b, out);
+        }
+        NExpr::Proj(_, _, x) => all_names_into(x, out),
+        _ => {}
     }
-    cand
+}
+
+fn binder_avoid(body: &NExpr, repl: &NExpr, substituting: &str) -> HashSet<String> {
+    let mut avoid = all_names(body);
+    avoid.extend(fv(repl));
+    avoid.insert(substituting.to_string());
+    avoid
+}
+
+fn inferred_level_hole() -> Level {
+    Level::Param(u32::MAX)
+}
+
+fn is_inferred_level_hole(l: &Level) -> bool {
+    matches!(l, Level::Param(u32::MAX))
+}
+
+
+pub fn fill_inferred_level_holes(e: &NExpr) -> NExpr {
+    match e {
+        NExpr::Const(n, levels) => NExpr::Const(
+            n.clone(),
+            levels
+                .iter()
+                .map(|l| if is_inferred_level_hole(l) { Level::Zero } else { l.clone() })
+                .collect(),
+        ),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Rc::new(fill_inferred_level_holes(d)), Rc::new(fill_inferred_level_holes(c))),
+        NExpr::Lam(n, i, d, b) => NExpr::Lam(n.clone(), *i, Rc::new(fill_inferred_level_holes(d)), Rc::new(fill_inferred_level_holes(b))),
+        NExpr::App(f, a) => NExpr::app(fill_inferred_level_holes(f), fill_inferred_level_holes(a)),
+        NExpr::Let(n, t, v, b) => NExpr::Let(n.clone(), Rc::new(fill_inferred_level_holes(t)), Rc::new(fill_inferred_level_holes(v)), Rc::new(fill_inferred_level_holes(b))),
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Rc::new(fill_inferred_level_holes(x))),
+        _ => e.clone(),
+    }
+}
+
+fn fresh(base: &str, avoid: &HashSet<String>) -> String {
+    if !avoid.contains(base) {
+        return base.to_string();
+    }
+    if base.ends_with('\'') {
+        let digit_len = base
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .map(|c| c.len_utf8())
+            .sum::<usize>();
+        let stem = &base[..base.len() - digit_len];
+        let start = if digit_len == 0 {
+            0
+        } else {
+            base[base.len() - digit_len..].parse::<usize>().unwrap_or(0)
+        };
+        let mut i = start + 1;
+        loop {
+            let cand = format!("{stem}{i}");
+            if !avoid.contains(&cand) {
+                return cand;
+            }
+            i += 1;
+        }
+    }
+    let stem = base.split("_x").next().unwrap_or(base);
+    let mut i = 1usize;
+    loop {
+        let cand = format!("{stem}_x{i}");
+        if !avoid.contains(&cand) {
+            return cand;
+        }
+        i += 1;
+    }
 }
 
 /// Capture-avoiding substitution of `name` by `repl` in `e`.
@@ -75,45 +170,44 @@ pub fn subst(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
         NExpr::Pi(n, info, d, c) => {
             let d2 = subst(d, name, repl);
             if n == name {
-                NExpr::Pi(n.clone(), *info, Box::new(d2), c.clone())
+                NExpr::Pi(n.clone(), *info, Rc::new(d2), c.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(c, repl, name);
+                let n2 = fresh(n, &avoid);
+                let c2 = subst(c, n, &NExpr::var(&n2));
+                NExpr::Pi(n2, *info, Rc::new(d2), Rc::new(subst(&c2, name, repl)))
             } else {
-                let mut avoid = fv(repl);
-                avoid.extend(fv(c));
-                if avoid.contains(n) {
-                    let n2 = fresh(n, &avoid);
-                    let c2 = subst(c, n, &NExpr::var(&n2));
-                    NExpr::Pi(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
-                } else {
-                    NExpr::Pi(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
-                }
+                NExpr::Pi(n.clone(), *info, Rc::new(d2), Rc::new(subst(c, name, repl)))
             }
         }
         NExpr::Lam(n, info, d, c) => {
             let d2 = subst(d, name, repl);
             if n == name {
-                NExpr::Lam(n.clone(), *info, Box::new(d2), c.clone())
+                NExpr::Lam(n.clone(), *info, Rc::new(d2), c.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(c, repl, name);
+                let n2 = fresh(n, &avoid);
+                let c2 = subst(c, n, &NExpr::var(&n2));
+                NExpr::Lam(n2, *info, Rc::new(d2), Rc::new(subst(&c2, name, repl)))
             } else {
-                let mut avoid = fv(repl);
-                avoid.extend(fv(c));
-                if avoid.contains(n) {
-                    let n2 = fresh(n, &avoid);
-                    let c2 = subst(c, n, &NExpr::var(&n2));
-                    NExpr::Lam(n2, *info, Box::new(d2), Box::new(subst(&c2, name, repl)))
-                } else {
-                    NExpr::Lam(n.clone(), *info, Box::new(d2), Box::new(subst(c, name, repl)))
-                }
+                NExpr::Lam(n.clone(), *info, Rc::new(d2), Rc::new(subst(c, name, repl)))
             }
         }
         NExpr::Let(n, t, v, b) => {
             let t2 = subst(t, name, repl);
             let v2 = subst(v, name, repl);
             if n == name {
-                NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), b.clone())
+                NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), b.clone())
+            } else if fv(repl).contains(n) {
+                let avoid = binder_avoid(b, repl, name);
+                let n2 = fresh(n, &avoid);
+                let b2 = subst(b, n, &NExpr::var(&n2));
+                NExpr::Let(n2, Rc::new(t2), Rc::new(v2), Rc::new(subst(&b2, name, repl)))
             } else {
-                NExpr::Let(n.clone(), Box::new(t2), Box::new(v2), Box::new(subst(b, name, repl)))
+                NExpr::Let(n.clone(), Rc::new(t2), Rc::new(v2), Rc::new(subst(b, name, repl)))
             }
         }
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst(t, name, repl))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst(t, name, repl))),
         _ => e.clone(),
     }
 }
@@ -131,22 +225,22 @@ pub fn subst_level_params(e: &NExpr, inst: &[Level]) -> NExpr {
         NExpr::Pi(n, info, d, c) => NExpr::Pi(
             n.clone(),
             *info,
-            Box::new(subst_level_params(d, inst)),
-            Box::new(subst_level_params(c, inst)),
+            Rc::new(subst_level_params(d, inst)),
+            Rc::new(subst_level_params(c, inst)),
         ),
         NExpr::Lam(n, info, d, c) => NExpr::Lam(
             n.clone(),
             *info,
-            Box::new(subst_level_params(d, inst)),
-            Box::new(subst_level_params(c, inst)),
+            Rc::new(subst_level_params(d, inst)),
+            Rc::new(subst_level_params(c, inst)),
         ),
         NExpr::Let(n, t, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(subst_level_params(t, inst)),
-            Box::new(subst_level_params(v, inst)),
-            Box::new(subst_level_params(b, inst)),
+            Rc::new(subst_level_params(t, inst)),
+            Rc::new(subst_level_params(v, inst)),
+            Rc::new(subst_level_params(b, inst)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(subst_level_params(t, inst))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(subst_level_params(t, inst))),
         _ => e.clone(),
     }
 }
@@ -161,22 +255,22 @@ pub fn replace_all(e: &NExpr, pat: &NExpr, repl: &NExpr) -> NExpr {
         NExpr::Pi(n, info, d, c) => NExpr::Pi(
             n.clone(),
             *info,
-            Box::new(replace_all(d, pat, repl)),
-            Box::new(replace_all(c, pat, repl)),
+            Rc::new(replace_all(d, pat, repl)),
+            Rc::new(replace_all(c, pat, repl)),
         ),
         NExpr::Lam(n, info, d, c) => NExpr::Lam(
             n.clone(),
             *info,
-            Box::new(replace_all(d, pat, repl)),
-            Box::new(replace_all(c, pat, repl)),
+            Rc::new(replace_all(d, pat, repl)),
+            Rc::new(replace_all(c, pat, repl)),
         ),
         NExpr::Let(n, t, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(replace_all(t, pat, repl)),
-            Box::new(replace_all(v, pat, repl)),
-            Box::new(replace_all(b, pat, repl)),
+            Rc::new(replace_all(t, pat, repl)),
+            Rc::new(replace_all(v, pat, repl)),
+            Rc::new(replace_all(b, pat, repl)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(replace_all(t, pat, repl))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(replace_all(t, pat, repl))),
         _ => e.clone(),
     }
 }
@@ -193,15 +287,15 @@ pub fn beta_reduce(e: &NExpr) -> NExpr {
                 _ => NExpr::app(f2, a2),
             }
         }
-        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Box::new(beta_reduce(d)), Box::new(beta_reduce(c))),
-        NExpr::Lam(n, i, d, c) => NExpr::Lam(n.clone(), *i, Box::new(beta_reduce(d)), Box::new(beta_reduce(c))),
+        NExpr::Pi(n, i, d, c) => NExpr::Pi(n.clone(), *i, Rc::new(beta_reduce(d)), Rc::new(beta_reduce(c))),
+        NExpr::Lam(n, i, d, c) => NExpr::Lam(n.clone(), *i, Rc::new(beta_reduce(d)), Rc::new(beta_reduce(c))),
         NExpr::Let(n, ty, v, b) => NExpr::Let(
             n.clone(),
-            Box::new(beta_reduce(ty)),
-            Box::new(beta_reduce(v)),
-            Box::new(beta_reduce(b)),
+            Rc::new(beta_reduce(ty)),
+            Rc::new(beta_reduce(v)),
+            Rc::new(beta_reduce(b)),
         ),
-        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Box::new(beta_reduce(t))),
+        NExpr::Proj(s, i, t) => NExpr::Proj(s.clone(), *i, Rc::new(beta_reduce(t))),
         _ => e.clone(),
     }
 }
@@ -233,6 +327,67 @@ pub fn pi_chain(e: &NExpr) -> (Vec<(String, NExpr)>, NExpr) {
         cur = (*c).clone();
     }
     (binders, cur)
+}
+
+
+fn alpha_unique_rec(e: &NExpr, env: &HashMap<String, String>, avoid: &mut HashSet<String>) -> NExpr {
+    match e {
+        NExpr::Var(x) => env.get(x).map(|x| NExpr::var(x)).unwrap_or_else(|| e.clone()),
+        NExpr::App(f, a) => NExpr::app(alpha_unique_rec(f, env, avoid), alpha_unique_rec(a, env, avoid)),
+        NExpr::Pi(n, i, d, c) => {
+            let d2 = alpha_unique_rec(d, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Pi(n2, *i, Rc::new(d2), Rc::new(alpha_unique_rec(c, &env2, avoid)))
+        }
+        NExpr::Lam(n, i, d, b) => {
+            let d2 = alpha_unique_rec(d, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Lam(n2, *i, Rc::new(d2), Rc::new(alpha_unique_rec(b, &env2, avoid)))
+        }
+        NExpr::Let(n, t, v, b) => {
+            let t2 = alpha_unique_rec(t, env, avoid);
+            let v2 = alpha_unique_rec(v, env, avoid);
+            let mut env2 = env.clone();
+            let n2 = if avoid.contains(n) {
+                let x = fresh(n, avoid);
+                env2.insert(n.clone(), x.clone());
+                avoid.insert(x.clone());
+                x
+            } else {
+                env2.insert(n.clone(), n.clone());
+                avoid.insert(n.clone());
+                n.clone()
+            };
+            NExpr::Let(n2, Rc::new(t2), Rc::new(v2), Rc::new(alpha_unique_rec(b, &env2, avoid)))
+        }
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Rc::new(alpha_unique_rec(x, env, avoid))),
+        _ => e.clone(),
+    }
+}
+
+pub fn alpha_unique(e: &NExpr, initial_avoid: &HashSet<String>) -> NExpr {
+    let mut avoid = initial_avoid.clone();
+    alpha_unique_rec(e, &HashMap::new(), &mut avoid)
 }
 
 fn nat_const(op: &str) -> NExpr {
@@ -410,6 +565,25 @@ impl ProofState {
 // Elaborator
 // ---------------------------------------------------------------------------
 
+
+fn surface_level(scope: &[String], name: &str) -> Result<Level, String> {
+    if name.chars().all(|c| c.is_ascii_digit()) {
+        let n: u32 = name.parse().map_err(|_| format!("universe level '{name}' is too large"))?;
+        if n > 1024 {
+            return Err(format!("concrete universe level '{name}' exceeds the supported maximum of 1024"));
+        }
+        let mut l = Level::Zero;
+        for _ in 0..n {
+            l = Level::Succ(Box::new(l));
+        }
+        return Ok(l);
+    }
+    scope.iter()
+        .position(|p| p == name)
+        .map(|i| Level::Param(i as u32))
+        .ok_or_else(|| format!("universe parameter '{name}' is not declared on this declaration"))
+}
+
 pub struct Elab {
     pub kernel: Kernel,
     pub strict: bool,
@@ -431,7 +605,8 @@ impl Elab {
 
     pub fn lower_in(&mut self, ctx: &[CtxLocal], e: &NExpr) -> EResult<ExprId> {
         let mut scope: Vec<String> = ctx.iter().map(|l| l.name.clone()).collect();
-        lower(&mut self.kernel.arena, &mut self.kernel.names, &mut scope, e).map_err(|err| err.0)
+        let e = fill_inferred_level_holes(e);
+        lower(&mut self.kernel.arena, &mut self.kernel.names, &mut scope, &e).map_err(|err| err.0)
     }
 
     pub fn kernel_ctx(&mut self, ctx: &[CtxLocal]) -> Context {
@@ -497,7 +672,7 @@ impl Elab {
     pub fn default_levels(&mut self, name: &str) -> Vec<Level> {
         if let Some(nid) = self.kernel.names.lookup(name) {
             if let Some(decl) = self.kernel.env.get(nid) {
-                return vec![Level::Zero; decl.level_params.len()];
+                return vec![inferred_level_hole(); decl.level_params.len()];
             }
         }
         Vec::new()
@@ -522,19 +697,16 @@ impl Elab {
         if nparams != levels.len() || nparams == 0 {
             return e;
         }
-        // Zero is the "not yet inferred" sentinel from default_levels.
-        // Fill each still-zero parameter from the sort level of the next
-        // type-valued argument, in order. (Requiring *all* levels to be
-        // zero first — the old precondition — meant multi-parameter
-        // constants like Prod.{u,v} only ever got their first universe
-        // inferred, one application node at a time.)
+        // Only producer-defaulted levels are inference holes. Explicit zero
+        // universes are meaningful and must be preserved exactly.
+        let infer_params = if name == "Eq.rec" { 1.min(nparams) } else { nparams };
         let mut new_levels = levels.clone();
         let mut param_i = 0usize;
         for arg in &args {
-            while param_i < nparams && !matches!(new_levels[param_i], Level::Zero) {
+            while param_i < infer_params && !is_inferred_level_hole(&new_levels[param_i]) {
                 param_i += 1;
             }
-            if param_i >= nparams {
+            if param_i >= infer_params {
                 break;
             }
             if let Ok(ty) = self.infer_nexpr(ctx, arg) {
@@ -542,6 +714,11 @@ impl Elab {
                     new_levels[param_i] = l;
                     param_i += 1;
                 }
+            }
+        }
+        for l in &mut new_levels {
+            if is_inferred_level_hole(l) {
+                *l = Level::Zero;
             }
         }
         if new_levels == levels {
@@ -607,9 +784,19 @@ impl Elab {
                         }
                     }
                 }
-                let f2 = self.elaborate(ctx, f, obs)?;
-                let a2 = self.elaborate(ctx, a, obs)?;
-                let e = NExpr::app(f2, a2);
+                let mut args: Vec<&STerm> = vec![a.as_ref()];
+                let mut head = f.as_ref();
+                while let STerm::App(f2, a2) = head {
+                    args.push(a2.as_ref());
+                    head = f2.as_ref();
+                }
+                args.reverse();
+                let head2 = self.elaborate(ctx, head, obs)?;
+                let args2 = args
+                    .iter()
+                    .map(|arg| self.elaborate(ctx, arg, obs))
+                    .collect::<EResult<Vec<_>>>()?;
+                let e = apps(head2, &args2);
                 Ok(self.fix_const_levels(ctx, e))
             }
             STerm::ULevels(inner, names) => match &**inner {
@@ -617,13 +804,8 @@ impl Elab {
                     if names.len() != 1 {
                         return Err("Type takes exactly one universe argument: Type.{u}".into());
                     }
-                    match self.level_scope.iter().position(|p| p == &names[0]) {
-                        Some(i) => Ok(NExpr::sort(Level::Succ(Box::new(Level::Param(i as u32))))),
-                        None => Err(format!(
-                            "universe parameter '{}' is not declared on this declaration",
-                            names[0]
-                        )),
-                    }
+                    let l = surface_level(&self.level_scope, &names[0])?;
+                    Ok(NExpr::sort(Level::Succ(Box::new(l))))
                 }
                 STerm::Ident(s) if s == "Prop" => {
                     Err("Prop has no universe parameter (Prop = Sort 0)".into())
@@ -631,10 +813,7 @@ impl Elab {
                 STerm::Ident(s) => {
                     let mut levels = Vec::new();
                     for n in names {
-                        match self.level_scope.iter().position(|p| p == n) {
-                            Some(i) => levels.push(Level::Param(i as u32)),
-                            None => return Err(format!("universe parameter '{n}' is not declared on this declaration")),
-                        }
+                        levels.push(surface_level(&self.level_scope, n)?);
                     }
                     Ok(NExpr::Const(s.clone(), levels))
                 }
@@ -673,7 +852,7 @@ impl Elab {
                 } else {
                     self.field_index(&struct_name, field)?
                 };
-                Ok(NExpr::Proj(struct_name, idx, Box::new(e)))
+                Ok(NExpr::Proj(struct_name, idx, Rc::new(e)))
             }
             STerm::Lam(binders, body) => {
                 let mut ctx2: Vec<CtxLocal> = ctx.to_vec();
@@ -732,7 +911,7 @@ impl Elab {
                 let mut ctx2: Vec<CtxLocal> = ctx.to_vec();
                 ctx2.push(local);
                 let b = self.elaborate(&ctx2, body, obs)?;
-                Ok(NExpr::Let(name.clone(), Box::new(ty2), Box::new(v), Box::new(b)))
+                Ok(NExpr::Let(name.clone(), Rc::new(ty2), Rc::new(v), Rc::new(b)))
             }
             STerm::Bin(op, a, b) => self.elaborate_bin(ctx, *op, a, b, obs),
         }
@@ -799,7 +978,10 @@ impl Elab {
                 let strict_op = op == Lt || op == Gt;
                 let cname = match (ns.as_str(), strict_op) {
                     ("Int", false) => "Int.le",
+                    ("Z", false) => "Z.le",
+                    ("Z", true) => "Z.lt",
                     ("Rat", false) => "Rat.le",
+                    ("Rat", true) => "Rat.lt",
                     ("Nat", false) => "Nat.le",
                     ("Nat", true) => "Nat.lt",
                     _ => return Err(format!("comparison not available for {ns}")),
@@ -811,19 +993,28 @@ impl Elab {
                 let b2 = self.elaborate(ctx, b, obs)?;
                 let ns = self.head_type_name(ctx, &a2).unwrap_or_else(|| "Nat".into());
                 if (op == Div || op == Mod) && self.strict {
-                    let literal_ok = matches!(b, STerm::Lit(n) if !n.is_zero());
+                    let literal_ok = syntactically_nonzero(b);
                     if !literal_ok {
                         // Obligation: the denominator is nonzero. It must be
                         // *proved* in the surrounding proof; it is never
                         // silently added as a hypothesis.
-                        let (eq_ty, zero) = if ns == "Int" {
-                            (NExpr::const_("Int"), apps(NExpr::const_("Int.ofNat"), &[NExpr::LitNat(BigUint::zero())]))
-                        } else {
-                            (nat_const("Nat"), NExpr::LitNat(BigUint::zero()))
+                        let (eq_ty, zero) = match ns.as_str() {
+                            "Int" => (NExpr::const_("Int"), apps(NExpr::const_("Int.ofNat"), &[NExpr::LitNat(BigUint::zero())])),
+                            "Rat" => (NExpr::const_("Rat"), NExpr::const_("Rat.zero")),
+                            _ => (nat_const("Nat"), NExpr::LitNat(BigUint::zero())),
                         };
-                        let lvl = self.sort_level_of(ctx, &eq_ty)?;
-                        let eq = apps(NExpr::Const("Eq".into(), vec![lvl]), &[eq_ty, b2.clone(), zero]);
-                        let obligation = NExpr::pi("_", eq, NExpr::const_("False"));
+                        let obligation = if ns == "Rat" {
+                            // Rational nonzero means nonzero under the rational
+                            // setoid. Raw constructor equality would wrongly
+                            // accept unreduced representations of zero such as
+                            // `Rat.one - Rat.one`.
+                            let eqv = apps(NExpr::const_("Rat.eqv"), &[b2.clone(), zero]);
+                            NExpr::pi("_", eqv, NExpr::const_("False"))
+                        } else {
+                            let lvl = self.sort_level_of(ctx, &eq_ty)?;
+                            let eq = apps(NExpr::Const("Eq".into(), vec![lvl]), &[eq_ty, b2.clone(), zero]);
+                            NExpr::pi("_", eq, NExpr::const_("False"))
+                        };
                         obs.push((ctx.to_vec(), obligation));
                     }
                 }
@@ -831,8 +1022,13 @@ impl Elab {
                     ("Int", Add) => "Int.add",
                     ("Int", Sub) => "Int.sub",
                     ("Int", Mul) => "Int.mul",
+                    ("Z", Add) => "Z.add",
+                    ("Z", Sub) => "Z.sub",
+                    ("Z", Mul) => "Z.mul",
                     ("Rat", Add) => "Rat.add",
+                    ("Rat", Sub) => "Rat.sub",
                     ("Rat", Mul) => "Rat.mul",
+                    ("Rat", Div) => "Rat.div",
                     ("Nat", Add) => "Nat.add",
                     ("Nat", Sub) => "Nat.sub",
                     ("Nat", Mul) => "Nat.mul",
@@ -850,6 +1046,14 @@ impl Elab {
 // ---------------------------------------------------------------------------
 // Tactic execution
 // ---------------------------------------------------------------------------
+
+fn syntactically_nonzero(t: &STerm) -> bool {
+    match t {
+        STerm::Lit(n) => !n.is_zero(),
+        STerm::App(f, a) => matches!(&**f, STerm::Ident(name) if name == "Rat.ofNat") && matches!(&**a, STerm::Lit(n) if !n.is_zero()),
+        _ => false,
+    }
+}
 
 fn goal_marker(id: usize) -> String {
     format!("__rigor_goal_{id}")
@@ -1174,27 +1378,9 @@ impl Elab {
         let head = self.elaborate(&goal.ctx, t, &mut obs)?;
         self.push_obligations(state, obs);
         let ty = self.infer_nexpr(&goal.ctx, &head)?;
-        let (mut binders, cod) = pi_chain(&ty);
-        // Freshen binders against the local context and each other.
-        let mut avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
-        let mut renames: Vec<(String, String)> = Vec::new();
-        for (n, dom) in binders.iter_mut() {
-            let mut dom2 = dom.clone();
-            for (old, new) in &renames {
-                dom2 = subst(&dom2, old, &NExpr::var(new));
-            }
-            *dom = dom2;
-            if avoid.contains(n) {
-                let n2 = fresh(n, &avoid);
-                renames.push((n.clone(), n2.clone()));
-                *n = n2;
-            }
-            avoid.insert(n.clone());
-        }
-        let mut cod = cod;
-        for (old, new) in &renames {
-            cod = subst(&cod, old, &NExpr::var(new));
-        }
+        let initial_avoid: HashSet<String> = goal.ctx.iter().map(|l| l.name.clone()).collect();
+        let ty_unique = alpha_unique(&ty, &initial_avoid);
+        let (binders, cod) = pi_chain(&ty_unique);
         let mvars: HashSet<String> = binders.iter().map(|(n, _)| n.clone()).collect();
         let mut subst_map: HashMap<String, NExpr> = HashMap::new();
         if !unify(&cod, &goal.target, &mvars, &mut subst_map) {
@@ -1625,6 +1811,117 @@ impl Elab {
 
     // ---- certificate solvers ----
 
+    fn nullary_arithmetic_definition(&self, name: &str) -> Option<NExpr> {
+        let id = self.kernel.names.lookup(name)?;
+        let decl = self.kernel.env.get(id)?;
+        if decl.kind != DeclKind::Definition || !decl.level_params.is_empty() {
+            return None;
+        }
+        let is_arithmetic = match self.kernel.arena.get_clone(decl.ty) {
+            Expr::Const(ty, _) => matches!(self.kernel.names.display(ty).as_str(), "Nat" | "Z" | "Rat"),
+            _ => false,
+        };
+        if !is_arithmetic {
+            return None;
+        }
+        let value = decl.value?;
+        if matches!(self.kernel.arena.get_clone(value), Expr::Lam(_, _, _, _)) {
+            return None;
+        }
+        Some(to_named(&self.kernel.arena, &self.kernel.names, value, &mut Vec::new()))
+    }
+
+    fn nexpr_size(e: &NExpr) -> usize {
+        match e {
+            NExpr::Var(_) | NExpr::Const(_, _) | NExpr::Sort(_) | NExpr::LitNat(_) | NExpr::LitStr(_) => 1,
+            NExpr::Pi(_, _, a, b) | NExpr::Lam(_, _, a, b) | NExpr::App(a, b) => 1usize
+                .saturating_add(Self::nexpr_size(a))
+                .saturating_add(Self::nexpr_size(b)),
+            NExpr::Let(_, t, v, b) => 1usize
+                .saturating_add(Self::nexpr_size(t))
+                .saturating_add(Self::nexpr_size(v))
+                .saturating_add(Self::nexpr_size(b)),
+            NExpr::Proj(_, _, a) => 1usize.saturating_add(Self::nexpr_size(a)),
+        }
+    }
+
+    /// Delta-expand nullary user arithmetic constants before passing a goal to
+    /// the reflective solvers. Expansion is budgeted because definitions can
+    /// reuse earlier definitions; without sharing, naïve substitution can be
+    /// exponentially large even though the source term is small.
+    fn unfold_solver_constants(
+        &self,
+        e: &NExpr,
+        cache: &mut HashMap<String, Option<(NExpr, usize)>>,
+        budget: &mut usize,
+    ) -> NExpr {
+        if *budget == 0 {
+            return e.clone();
+        }
+        match e {
+            NExpr::Const(name, levels) if levels.is_empty() => {
+                if !cache.contains_key(name) {
+                    let unfolded = self.nullary_arithmetic_definition(name).map(|body| {
+                        let body = self.unfold_solver_constants(&body, cache, budget);
+                        let size = Self::nexpr_size(&body);
+                        (body, size)
+                    });
+                    cache.insert(name.clone(), unfolded);
+                }
+                match cache.get(name) {
+                    Some(Some((body, size))) if *budget >= *size => {
+                        *budget -= size;
+                        body.clone()
+                    }
+                    _ => e.clone(),
+                }
+            }
+            NExpr::Pi(x, info, dom, cod) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Pi(
+                    x.clone(),
+                    info.clone(),
+                    Rc::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(cod, cache, budget)),
+                )
+            }
+            NExpr::Lam(x, info, dom, body) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Lam(
+                    x.clone(),
+                    info.clone(),
+                    Rc::new(self.unfold_solver_constants(dom, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(body, cache, budget)),
+                )
+            }
+            NExpr::App(f, a) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::App(
+                    Rc::new(self.unfold_solver_constants(f, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(a, cache, budget)),
+                )
+            }
+            NExpr::Let(x, ty, val, body) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Let(
+                    x.clone(),
+                    Rc::new(self.unfold_solver_constants(ty, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(val, cache, budget)),
+                    Rc::new(self.unfold_solver_constants(body, cache, budget)),
+                )
+            }
+            NExpr::Proj(sname, i, inner) => {
+                *budget = budget.saturating_sub(1);
+                NExpr::Proj(
+                    sname.clone(),
+                    *i,
+                    Rc::new(self.unfold_solver_constants(inner, cache, budget)),
+                )
+            }
+            _ => e.clone(),
+        }
+    }
+
     fn tactic_solve(&mut self, state: &mut ProofState, kind: &SolveKind) -> EResult<()> {
         let goal = self.focused_goal(state)?;
         match kind {
@@ -1647,6 +1944,52 @@ impl Elab {
                 let lhs = nexpr_to_poly(&args[1], &vars)?;
                 let rhs = nexpr_to_poly(&args[2], &vars)?;
                 let proof = poly_identity_proof(&lhs, &rhs, &vars)?;
+                self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
+                self.set_assign(state, goal.id, proof);
+                state.refocus();
+                Ok(())
+            }
+            SolveKind::Rat => {
+                let (original_head, original_args) = spine(&goal.target);
+                let target = if matches!(&original_head, NExpr::Const(n, _) if n == "Rat.eqv")
+                    && original_args.len() == 2
+                    && original_args[0] == original_args[1]
+                {
+                    goal.target.clone()
+                } else {
+                    let mut cache = HashMap::new();
+                    let mut budget = 20_000usize;
+                    self.unfold_solver_constants(&goal.target, &mut cache, &mut budget)
+                };
+                let (head, args) = spine(&target);
+                let proof = match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Rat.eqv" => rat_eqv_proof(&args[0], &args[1])?,
+                    (NExpr::Const(n, _), 2) if n == "Rat.le" => rat_order_closed_proof(&args[0], &args[1], false)?,
+                    (NExpr::Const(n, _), 2) if n == "Rat.lt" => rat_order_closed_proof(&args[0], &args[1], true)?,
+                    _ => return Err("solve rat: goal is not Rat.eqv, Rat.le, or Rat.lt".into()),
+                };
+                self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
+                self.set_assign(state, goal.id, proof);
+                state.refocus();
+                Ok(())
+            }
+            SolveKind::Z => {
+                let (head, args) = spine(&goal.target);
+                match (&head, args.len()) {
+                    (NExpr::Const(n, _), 2) if n == "Z.eqv" => {}
+                    _ => return Err("solve z: goal is not a Z.eqv".into()),
+                }
+                let (lhs, rhs) = if args[0] == args[1] {
+                    (args[0].clone(), args[1].clone())
+                } else {
+                    let mut cache = HashMap::new();
+                    let mut budget = 20_000usize;
+                    (
+                        self.unfold_solver_constants(&args[0], &mut cache, &mut budget),
+                        self.unfold_solver_constants(&args[1], &mut cache, &mut budget),
+                    )
+                };
+                let proof = z_eqv_proof(&lhs, &rhs)?;
                 self.check_nexpr(&goal.ctx, &proof, &goal.target)?;
                 self.set_assign(state, goal.id, proof);
                 state.refocus();
@@ -1816,6 +2159,25 @@ pub fn unify(pat: &NExpr, tgt: &NExpr, mvars: &HashSet<String>, subst_map: &mut 
     if pat == tgt {
         return true;
     }
+    if let (NExpr::Let(n, t, v, b), NExpr::Let(n2, t2, v2, b2)) = (pat, tgt) {
+        if !unify(t, t2, mvars, subst_map) || !unify(v, v2, mvars, subst_map) {
+            return false;
+        }
+        let bp = subst(b, n, v);
+        let bt = subst(b2, n2, v2);
+        return unify(&bp, &bt, mvars, subst_map);
+    }
+    let pat_is_mvar = matches!(pat, NExpr::Var(m) if mvars.contains(m));
+    if !pat_is_mvar {
+        if let NExpr::Let(n2, _t2, v2, b2) = tgt {
+            let bt = subst(b2, n2, v2);
+            return unify(pat, &bt, mvars, subst_map);
+        }
+    }
+    if let NExpr::Let(n, _t, v, b) = pat {
+        let bp = subst(b, n, v);
+        return unify(&bp, tgt, mvars, subst_map);
+    }
     match pat {
         NExpr::Var(m) if mvars.contains(m) => {
             if let Some(existing) = subst_map.get(m) {
@@ -1882,6 +2244,10 @@ pub fn unify(pat: &NExpr, tgt: &NExpr, mvars: &HashSet<String>, subst_map: &mut 
                 let c2r = subst(c2, n2, &NExpr::var(n));
                 unify(c, &c2r, mvars, subst_map)
             }
+            _ => false,
+        },
+        NExpr::Proj(s1, i1, x1) => match tgt {
+            NExpr::Proj(s2, i2, x2) => s1 == s2 && i1 == i2 && unify(x1, x2, mvars, subst_map),
             _ => false,
         },
         NExpr::Const(n1, l1) => match tgt {

@@ -1,0 +1,980 @@
+module Rigor.NatOrder
+
+theorem nat_sub_succ_succ (given x b : Nat) : Nat.sub (Nat.succ x) (Nat.succ b) = Nat.sub x b := by
+  induction b
+  case zero
+    trivial
+  case succ
+    exact congrArg Nat Nat Nat.pred (Nat.sub (Nat.succ x) (Nat.succ n)) (Nat.sub x n) ih_n
+
+theorem nat_sub_add_cancel (given k b : Nat) : Nat.sub (k + b) b = k := by
+  induction b
+  case zero
+    exact Nat.add_zero k
+  case succ
+    calc
+      Nat.sub (k + Nat.succ n) (Nat.succ n) = Nat.sub (Nat.succ (k + n)) (Nat.succ n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (Nat.succ n)) (k + Nat.succ n) (Nat.succ (k + n)) (Nat.add_succ k n)
+      _ = Nat.sub (k + n) n := nat_sub_succ_succ (k + n) n
+      _ = k := ih_n
+
+theorem nat_sub_add_of_le (given a b : Nat) (assuming hab : Nat.le b a) : Nat.sub a b + b = a := by
+  have hw : Exists Nat (fun (k : Nat) => a = b + k) := Nat.le_exists b a hab
+  cases hw
+  case intro
+    calc
+      Nat.sub a b + b = Nat.sub (b + w) b + b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b + b) a (b + w) h
+      _ = Nat.sub (w + b) b + b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b + b) (b + w) (w + b) (Nat.add_comm b w)
+      _ = w + b := congrArg Nat Nat (fun (t : Nat) => t + b) (Nat.sub (w + b) b) w (nat_sub_add_cancel w b)
+      _ = b + w := Nat.add_comm w b
+      _ = a := Eq.symm Nat a (b + w) h
+
+theorem nat_sub_self (given a : Nat) : Nat.sub a a = 0 := by
+  induction a
+  case zero
+    trivial
+  case succ
+    calc
+      Nat.sub (Nat.succ n) (Nat.succ n) = Nat.sub n n := nat_sub_succ_succ n n
+      _ = 0 := ih_n
+
+theorem nat_sub_add_zero (given a k : Nat) : Nat.sub a (a + k) = 0 := by
+  induction k
+  case zero
+    calc
+      Nat.sub a (a + 0) = Nat.sub a a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (a + 0) a (Nat.add_zero a)
+      _ = 0 := nat_sub_self a
+  case succ
+    calc
+      Nat.sub a (a + Nat.succ n) = Nat.sub a (Nat.succ (a + n)) := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (a + Nat.succ n) (Nat.succ (a + n)) (Nat.add_succ a n)
+      _ = Nat.pred (Nat.sub a (a + n)) := Eq.refl Nat (Nat.sub a (Nat.succ (a + n)))
+      _ = Nat.pred 0 := congrArg Nat Nat Nat.pred (Nat.sub a (a + n)) 0 ih_n
+      _ = 0 := Eq.refl Nat 0
+
+theorem nat_sub_eq_zero_of_le (given a b : Nat) (assuming hab : Nat.le a b) : Nat.sub a b = 0 := by
+  have hw : Exists Nat (fun (k : Nat) => b = a + k) := Nat.le_exists a b hab
+  cases hw
+  case intro
+    calc
+      Nat.sub a b = Nat.sub a (a + w) := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) b (a + w) h
+      _ = 0 := nat_sub_add_zero a w
+
+theorem nat_le_of_eq (given a b : Nat) (assuming h : a = b) : Nat.le a b := by
+  cases h
+  case refl
+    exact Nat.le.refl a
+
+theorem nat_le_sub_add (given a b : Nat) : Nat.le a (Nat.sub a b + b) := by
+  have ht : Or (Nat.le b a) (Nat.le a b) := Nat.le_total b a
+  cases ht
+  case inl
+    have heq : Nat.sub a b + b = a := nat_sub_add_of_le a b h
+    have heq2 : a = Nat.sub a b + b := Eq.symm Nat (Nat.sub a b + b) a heq
+    exact nat_le_of_eq a (Nat.sub a b + b) heq2
+  case inr
+    have hz : Nat.sub a b = 0 := nat_sub_eq_zero_of_le a b h
+    have hs : Nat.sub a b + b = b := congrArg Nat Nat (fun (t : Nat) => t + b) (Nat.sub a b) 0 hz
+    have hb : Nat.le b (Nat.sub a b + b) := nat_le_of_eq b (Nat.sub a b + b) (Eq.symm Nat (Nat.sub a b + b) b hs)
+    exact Nat.le_trans a b (Nat.sub a b + b) h hb
+
+theorem nat_sub_le_add_sub (given a b c : Nat) : Nat.le (Nat.sub a c) (Nat.sub a b + Nat.sub b c) := by
+  have ht : Or (Nat.le c a) (Nat.le a c) := Nat.le_total c a
+  cases ht
+  case inl
+    have hsum1 : Nat.le a (Nat.sub a b + b) := nat_le_sub_add a b
+    have hsum2 : Nat.le b (Nat.sub b c + c) := nat_le_sub_add b c
+    have hstep : Nat.le (Nat.sub a b + b) (Nat.sub a b + (Nat.sub b c + c)) := Nat.add_le_add (Nat.sub a b) (Nat.sub a b) b (Nat.sub b c + c) (Nat.le.refl (Nat.sub a b)) hsum2
+    have ha : Nat.le a (Nat.sub a b + (Nat.sub b c + c)) := Nat.le_trans a (Nat.sub a b + b) (Nat.sub a b + (Nat.sub b c + c)) hsum1 hstep
+    have hca : Nat.sub a c + c = a := nat_sub_add_of_le a c h
+    have hca_le : Nat.le (Nat.sub a c + c) a := nat_le_of_eq (Nat.sub a c + c) a hca
+    have hpre : Nat.le (Nat.sub a c + c) (Nat.sub a b + (Nat.sub b c + c)) := Nat.le_trans (Nat.sub a c + c) a (Nat.sub a b + (Nat.sub b c + c)) hca_le ha
+    have hreq : Nat.sub a b + (Nat.sub b c + c) = (Nat.sub a b + Nat.sub b c) + c := Eq.symm Nat ((Nat.sub a b + Nat.sub b c) + c) (Nat.sub a b + (Nat.sub b c + c)) (Nat.add_assoc (Nat.sub a b) (Nat.sub b c) c)
+    have hreqle : Nat.le (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) := nat_le_of_eq (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) hreq
+    have hcancelinput : Nat.le (Nat.sub a c + c) ((Nat.sub a b + Nat.sub b c) + c) := Nat.le_trans (Nat.sub a c + c) (Nat.sub a b + (Nat.sub b c + c)) ((Nat.sub a b + Nat.sub b c) + c) hpre hreqle
+    exact Nat.add_le_cancel_right (Nat.sub a c) (Nat.sub a b + Nat.sub b c) c hcancelinput
+  case inr
+    have hz : Nat.sub a c = 0 := nat_sub_eq_zero_of_le a c h
+    have hzle : Nat.le (Nat.sub a c) 0 := nat_le_of_eq (Nat.sub a c) 0 hz
+    have hzpos : Nat.le 0 (Nat.sub a b + Nat.sub b c) := Nat.zero_le (Nat.sub a b + Nat.sub b c)
+    exact Nat.le_trans (Nat.sub a c) 0 (Nat.sub a b + Nat.sub b c) hzle hzpos
+
+theorem nat_add4_outer_swap (given a b c d : Nat) : (a + b) + (c + d) = (a + d) + (b + c) := by
+  solve poly
+
+def nat_dist (given x y : Nat) : Nat := Nat.sub x y + Nat.sub y x
+
+theorem nat_dist_triangle (given x y z : Nat) : Nat.le (nat_dist x z) (nat_dist x y + nat_dist y z) := by
+  have h1 : Nat.le (Nat.sub x z) (Nat.sub x y + Nat.sub y z) := nat_sub_le_add_sub x y z
+  have h2 : Nat.le (Nat.sub z x) (Nat.sub z y + Nat.sub y x) := nat_sub_le_add_sub z y x
+  have hadd : Nat.le (Nat.sub x z + Nat.sub z x) ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) := Nat.add_le_add (Nat.sub x z) (Nat.sub x y + Nat.sub y z) (Nat.sub z x) (Nat.sub z y + Nat.sub y x) h1 h2
+  have hperm : (Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x) = (Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y) := nat_add4_outer_swap (Nat.sub x y) (Nat.sub y z) (Nat.sub z y) (Nat.sub y x)
+  have hpermle : Nat.le ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) := nat_le_of_eq ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hperm
+  exact Nat.le_trans (Nat.sub x z + Nat.sub z x) ((Nat.sub x y + Nat.sub y z) + (Nat.sub z y + Nat.sub y x)) ((Nat.sub x y + Nat.sub y x) + (Nat.sub y z + Nat.sub z y)) hadd hpermle
+
+theorem nat_sub_add_left_cancel (given k a b : Nat) : Nat.sub (k + a) (k + b) = Nat.sub a b := by
+  induction k
+  case zero
+    trivial
+  case succ
+    calc
+      Nat.sub (Nat.succ n + a) (Nat.succ n + b) = Nat.sub (n + a) (n + b) := nat_sub_succ_succ (n + a) (n + b)
+      _ = Nat.sub a b := ih_n
+
+theorem nat_dist_add_left_cancel (given k a b : Nat) : nat_dist (k + a) (k + b) = nat_dist a b := by
+  have h1 : Nat.sub (k + a) (k + b) = Nat.sub a b := nat_sub_add_left_cancel k a b
+  have h2 : Nat.sub (k + b) (k + a) = Nat.sub b a := nat_sub_add_left_cancel k b a
+  calc
+    Nat.sub (k + a) (k + b) + Nat.sub (k + b) (k + a) = Nat.sub a b + Nat.sub (k + b) (k + a) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (k + b) (k + a)) (Nat.sub (k + a) (k + b)) (Nat.sub a b) h1
+    _ = Nat.sub a b + Nat.sub b a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a b + t) (Nat.sub (k + b) (k + a)) (Nat.sub b a) h2
+
+theorem nat_sub_add_right_cancel (given k a b : Nat) : Nat.sub (a + k) (b + k) = Nat.sub a b := by
+  induction k
+  case zero
+    calc
+      Nat.sub (a + 0) (b + 0) = Nat.sub a (b + 0) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (b + 0)) (a + 0) a (Nat.add_zero a)
+      _ = Nat.sub a b := congrArg Nat Nat (fun (t : Nat) => Nat.sub a t) (b + 0) b (Nat.add_zero b)
+  case succ
+    calc
+      Nat.sub (a + Nat.succ n) (b + Nat.succ n) = Nat.sub (Nat.succ (a + n)) (b + Nat.succ n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (b + Nat.succ n)) (a + Nat.succ n) (Nat.succ (a + n)) (Nat.add_succ a n)
+      _ = Nat.sub (Nat.succ (a + n)) (Nat.succ (b + n)) := congrArg Nat Nat (fun (t : Nat) => Nat.sub (Nat.succ (a + n)) t) (b + Nat.succ n) (Nat.succ (b + n)) (Nat.add_succ b n)
+      _ = Nat.sub (a + n) (b + n) := nat_sub_succ_succ (a + n) (b + n)
+      _ = Nat.sub a b := ih_n
+
+theorem nat_dist_add_right_cancel (given k a b : Nat) : nat_dist (a + k) (b + k) = nat_dist a b := by
+  have h1 : Nat.sub (a + k) (b + k) = Nat.sub a b := nat_sub_add_right_cancel k a b
+  have h2 : Nat.sub (b + k) (a + k) = Nat.sub b a := nat_sub_add_right_cancel k b a
+  calc
+    Nat.sub (a + k) (b + k) + Nat.sub (b + k) (a + k) = Nat.sub a b + Nat.sub (b + k) (a + k) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (b + k) (a + k)) (Nat.sub (a + k) (b + k)) (Nat.sub a b) h1
+    _ = Nat.sub a b + Nat.sub b a := congrArg Nat Nat (fun (t : Nat) => Nat.sub a b + t) (Nat.sub (b + k) (a + k)) (Nat.sub b a) h2
+
+theorem nat_dist_add_pairs (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m)) (nat_dist q m + nat_dist p n) := by
+  have htri : Nat.le (nat_dist (p + q) (n + m)) (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) := nat_dist_triangle (p + q) (p + m) (n + m)
+  have hfirst : nat_dist (p + q) (p + m) = nat_dist q m := nat_dist_add_left_cancel p q m
+  have hsecond : nat_dist (p + m) (n + m) = nat_dist p n := nat_dist_add_right_cancel m p n
+  have hsum : nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m) = nat_dist q m + nat_dist p n := by
+    calc
+      nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m) = nat_dist q m + nat_dist (p + m) (n + m) := congrArg Nat Nat (fun (t : Nat) => t + nat_dist (p + m) (n + m)) (nat_dist (p + q) (p + m)) (nat_dist q m) hfirst
+      _ = nat_dist q m + nat_dist p n := congrArg Nat Nat (fun (t : Nat) => nat_dist q m + t) (nat_dist (p + m) (n + m)) (nat_dist p n) hsecond
+  have hsumle : Nat.le (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) := nat_le_of_eq (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) hsum
+  exact Nat.le_trans (nat_dist (p + q) (n + m)) (nat_dist (p + q) (p + m) + nat_dist (p + m) (n + m)) (nat_dist q m + nat_dist p n) htri hsumle
+
+theorem nat_le_add_zero_right (given a b : Nat) (assuming h : Nat.le a b) : Nat.le (a + 0) (b + 0) := by
+  have ha : Nat.le (a + 0) a := nat_le_of_eq (a + 0) a (Nat.add_zero a)
+  have hb : Nat.le b (b + 0) := nat_le_of_eq b (b + 0) (Eq.symm Nat (b + 0) b (Nat.add_zero b))
+  have hab : Nat.le (a + 0) b := Nat.le_trans (a + 0) a b ha h
+  exact Nat.le_trans (a + 0) b (b + 0) hab hb
+
+theorem nat_dist_add_pairs_zero_form (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) := by
+  exact nat_le_add_zero_right (nat_dist (p + q) (n + m)) (nat_dist q m + nat_dist p n) (nat_dist_add_pairs p q n m)
+
+theorem nat_dist_add_pairs_std_zero_form (given p q n m : Nat) : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist p n + nat_dist q m) + 0) := by
+  have h : Nat.le (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) := nat_dist_add_pairs_zero_form p q n m
+  have hc : nat_dist q m + nat_dist p n = nat_dist p n + nat_dist q m := Nat.add_comm (nat_dist q m) (nat_dist p n)
+  have hc0 : (nat_dist q m + nat_dist p n) + 0 = (nat_dist p n + nat_dist q m) + 0 := congrArg Nat Nat (fun (t : Nat) => t + 0) (nat_dist q m + nat_dist p n) (nat_dist p n + nat_dist q m) hc
+  have hcle : Nat.le ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) := nat_le_of_eq ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) hc0
+  exact Nat.le_trans (nat_dist (p + q) (n + m) + 0) ((nat_dist q m + nat_dist p n) + 0) ((nat_dist p n + nat_dist q m) + 0) h hcle
+
+theorem z_abs_add (given x y : Z) : Z.le (Z.abs (Z.add x y)) (Z.add (Z.abs x) (Z.abs y)) := by
+  exact nat_dist_add_pairs_std_zero_form x.pos y.pos x.neg y.neg
+
+theorem nat_le_eq_congr_left (given a b c : Nat) (assuming heq : a = b) (assuming hle : Nat.le a c) : Nat.le b c := by
+  cases heq
+  case refl
+    exact hle
+
+theorem nat_le_eq_congr_right (given a b c : Nat) (assuming heq : a = b) (assuming hle : Nat.le c a) : Nat.le c b := by
+  cases heq
+  case refl
+    exact hle
+
+theorem nat_mul_le_mul_right (given k a b : Nat) (assuming h : Nat.le a b) : Nat.le (a * k) (b * k) := by
+  have hl : Nat.le (k * a) (k * b) := Nat.mul_le_mul_left k a b h
+  have hca : k * a = a * k := Nat.mul_comm k a
+  have hcb : k * b = b * k := Nat.mul_comm k b
+  have h1 : Nat.le (a * k) (k * b) := nat_le_eq_congr_left (k * a) (a * k) (k * b) hca hl
+  exact nat_le_eq_congr_right (k * b) (b * k) (a * k) hcb h1
+
+theorem z_le_mul_ofNat_right (given x y : Z) (given k : Nat) : Z.le x y -> Z.le (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro h
+      have hs : Nat.le ((pos + neg'1) * k) ((pos'1 + neg) * k) := nat_mul_le_mul_right k (pos + neg'1) (pos'1 + neg) h
+      have heql : (pos + neg'1) * k = (pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k) := by
+        solve poly
+      have heqr : (pos'1 + neg) * k = (pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k) := by
+        solve poly
+      have h1 : Nat.le ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) := nat_le_eq_congr_left ((pos + neg'1) * k) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 + neg) * k) heql hs
+      exact nat_le_eq_congr_right ((pos'1 + neg) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) heqr h1
+
+theorem nat_mul_sub_distrib (given k p n : Nat) : k * Nat.sub p n = Nat.sub (k * p) (k * n) := by
+  have ht : Or (Nat.le n p) (Nat.le p n) := Nat.le_total n p
+  cases ht
+  case inl
+    have hw : Exists Nat (fun (d : Nat) => p = n + d) := Nat.le_exists n p h
+    cases hw
+    case intro
+      have hsub : Nat.sub p n = w := by
+        calc
+          Nat.sub p n = Nat.sub (n + w) n := congrArg Nat Nat (fun (t : Nat) => Nat.sub t n) p (n + w) h'1
+          _ = Nat.sub (w + n) n := congrArg Nat Nat (fun (t : Nat) => Nat.sub t n) (n + w) (w + n) (Nat.add_comm n w)
+          _ = w := nat_sub_add_cancel w n
+      have hmulp : k * p = k * n + k * w := by
+        calc
+          k * p = k * (n + w) := congrArg Nat Nat (fun (t : Nat) => k * t) p (n + w) h'1
+          _ = k * n + k * w := Nat.mul_add k n w
+      have hright : Nat.sub (k * p) (k * n) = k * w := by
+        calc
+          Nat.sub (k * p) (k * n) = Nat.sub (k * n + k * w) (k * n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (k * n)) (k * p) (k * n + k * w) hmulp
+          _ = Nat.sub (k * w + k * n) (k * n) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (k * n)) (k * n + k * w) (k * w + k * n) (Nat.add_comm (k * n) (k * w))
+          _ = k * w := nat_sub_add_cancel (k * w) (k * n)
+      calc
+        k * Nat.sub p n = k * w := congrArg Nat Nat (fun (t : Nat) => k * t) (Nat.sub p n) w hsub
+        _ = Nat.sub (k * p) (k * n) := Eq.symm Nat (Nat.sub (k * p) (k * n)) (k * w) hright
+  case inr
+    have hz : Nat.sub p n = 0 := nat_sub_eq_zero_of_le p n h
+    have hkm : Nat.le (k * p) (k * n) := Nat.mul_le_mul_left k p n h
+    have hzr : Nat.sub (k * p) (k * n) = 0 := nat_sub_eq_zero_of_le (k * p) (k * n) hkm
+    calc
+      k * Nat.sub p n = k * 0 := congrArg Nat Nat (fun (t : Nat) => k * t) (Nat.sub p n) 0 hz
+      _ = 0 := Nat.mul_zero k
+      _ = Nat.sub (k * p) (k * n) := Eq.symm Nat (Nat.sub (k * p) (k * n)) 0 hzr
+
+theorem nat_dist_mul_left (given k p n : Nat) : nat_dist (k * p) (k * n) = k * nat_dist p n := by
+  have h1 : k * Nat.sub p n = Nat.sub (k * p) (k * n) := nat_mul_sub_distrib k p n
+  have h2 : k * Nat.sub n p = Nat.sub (k * n) (k * p) := nat_mul_sub_distrib k n p
+  have hsum : Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + k * Nat.sub n p := by
+    calc
+      Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + Nat.sub (k * n) (k * p) := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub (k * n) (k * p)) (Nat.sub (k * p) (k * n)) (k * Nat.sub p n) (Eq.symm Nat (k * Nat.sub p n) (Nat.sub (k * p) (k * n)) h1)
+      _ = k * Nat.sub p n + k * Nat.sub n p := congrArg Nat Nat (fun (t : Nat) => k * Nat.sub p n + t) (Nat.sub (k * n) (k * p)) (k * Nat.sub n p) (Eq.symm Nat (k * Nat.sub n p) (Nat.sub (k * n) (k * p)) h2)
+  calc
+    Nat.sub (k * p) (k * n) + Nat.sub (k * n) (k * p) = k * Nat.sub p n + k * Nat.sub n p := hsum
+    _ = k * (Nat.sub p n + Nat.sub n p) := Eq.symm Nat (k * (Nat.sub p n + Nat.sub n p)) (k * Nat.sub p n + k * Nat.sub n p) (Nat.mul_add k (Nat.sub p n) (Nat.sub n p))
+
+theorem nat_dist_congr (given a b c d : Nat) (assuming hab : a = b) (assuming hcd : c = d) : nat_dist a c = nat_dist b d := by
+  calc
+    nat_dist a c = nat_dist b c := congrArg Nat Nat (fun (t : Nat) => nat_dist t c) a b hab
+    _ = nat_dist b d := congrArg Nat Nat (fun (t : Nat) => nat_dist b t) c d hcd
+
+theorem z_mk_congr (given p1 p2 n1 n2 : Nat) (assuming hp : p1 = p2) (assuming hn : n1 = n2) : Z.mk p1 n1 = Z.mk p2 n2 := by
+  calc
+    Z.mk p1 n1 = Z.mk p2 n1 := congrArg Nat Z (fun (t : Nat) => Z.mk t n1) p1 p2 hp
+    _ = Z.mk p2 n2 := congrArg Nat Z (fun (t : Nat) => Z.mk p2 t) n1 n2 hn
+
+theorem nat_dist_eq_of_add_right (given l r k : Nat) (assuming h : l = r + k) : nat_dist l r = k := by
+  have hs1 : Nat.sub l r = k := by
+    rewrite h
+    have hc : r + k = k + r := Nat.add_comm r k
+    rewrite hc
+    exact nat_sub_add_cancel k r
+  have hs0 : Nat.sub r l = 0 := by
+    rewrite h
+    exact nat_sub_add_zero r k
+  calc
+    Nat.sub l r + Nat.sub r l = k + Nat.sub r l := congrArg Nat Nat (fun (t : Nat) => t + Nat.sub r l) (Nat.sub l r) k hs1
+    _ = k + 0 := congrArg Nat Nat (fun (t : Nat) => k + t) (Nat.sub r l) 0 hs0
+    _ = k := Nat.add_zero k
+
+theorem nat_dist_comm (given x y : Nat) : nat_dist x y = nat_dist y x := by
+  exact Nat.add_comm (Nat.sub x y) (Nat.sub y x)
+
+theorem nat_dist_eq_of_add_left (given l r k : Nat) (assuming h : r = l + k) : nat_dist l r = k := by
+  have hd : nat_dist r l = k := nat_dist_eq_of_add_right r l k h
+  have hc : nat_dist l r = nat_dist r l := nat_dist_comm l r
+  exact Eq.trans Nat (nat_dist l r) (nat_dist r l) k hc hd
+
+theorem nat_dist_mul_case_pp (given b x d y : Nat) : nat_dist (((b + x) * (d + y)) + b * d) (((b + x) * d) + b * (d + y)) = x * y := by
+  have hA : (((b + x) * (d + y)) + b * d) = (((b + x) * d) + b * (d + y)) + x * y := by
+    solve poly
+  exact nat_dist_eq_of_add_right (((b + x) * (d + y)) + b * d) (((b + x) * d) + b * (d + y)) (x * y) hA
+
+theorem nat_dist_mul_case_pn (given b x c y : Nat) : nat_dist (((b + x) * c) + b * (c + y)) (((b + x) * (c + y)) + b * c) = x * y := by
+  have hB : (((b + x) * (c + y)) + b * c) = (((b + x) * c) + b * (c + y)) + x * y := by
+    solve poly
+  exact nat_dist_eq_of_add_left (((b + x) * c) + b * (c + y)) (((b + x) * (c + y)) + b * c) (x * y) hB
+
+theorem nat_dist_mul_case_np (given a x d y : Nat) : nat_dist ((a * (d + y)) + (a + x) * d) ((a * d) + (a + x) * (d + y)) = x * y := by
+  have hB : ((a * d) + (a + x) * (d + y)) = ((a * (d + y)) + (a + x) * d) + x * y := by
+    solve poly
+  exact nat_dist_eq_of_add_left ((a * (d + y)) + (a + x) * d) ((a * d) + (a + x) * (d + y)) (x * y) hB
+
+theorem nat_dist_mul_case_nn (given a x c y : Nat) : nat_dist ((a * c) + (a + x) * (c + y)) ((a * (c + y)) + (a + x) * c) = x * y := by
+  have hA : ((a * c) + (a + x) * (c + y)) = ((a * (c + y)) + (a + x) * c) + x * y := by
+    solve poly
+  exact nat_dist_eq_of_add_right ((a * c) + (a + x) * (c + y)) ((a * (c + y)) + (a + x) * c) (x * y) hA
+
+theorem nat_dist_mul_abs_product_posa (given a b c d : Nat) (assuming hab : Nat.le b a) : nat_dist (a * c + b * d) (a * d + b * c) = nat_dist a b * nat_dist c d := by
+  have hwab : Exists Nat (fun (x : Nat) => a = b + x) := Nat.le_exists b a hab
+  cases hwab
+  case intro
+    rewrite h
+    have htcd : Or (Nat.le d c) (Nat.le c d) := Nat.le_total d c
+    cases htcd
+    case inl
+      have hwcd : Exists Nat (fun (y : Nat) => c = d + y) := Nat.le_exists d c h'1
+      cases hwcd
+      case intro
+        rewrite h'2
+        have hda : nat_dist (b + w) b = w := nat_dist_eq_of_add_right (b + w) b w (Eq.refl Nat (b + w))
+        have hdc : nat_dist (d + w'1) d = w'1 := nat_dist_eq_of_add_right (d + w'1) d w'1 (Eq.refl Nat (d + w'1))
+        rewrite hda
+        rewrite hdc
+        exact nat_dist_mul_case_pp b w d w'1
+    case inr
+      have hwcd : Exists Nat (fun (y : Nat) => d = c + y) := Nat.le_exists c d h'1
+      cases hwcd
+      case intro
+        rewrite h'2
+        have hda : nat_dist (b + w) b = w := nat_dist_eq_of_add_right (b + w) b w (Eq.refl Nat (b + w))
+        have hdc : nat_dist c (c + w'1) = w'1 := nat_dist_eq_of_add_left c (c + w'1) w'1 (Eq.refl Nat (c + w'1))
+        rewrite hda
+        rewrite hdc
+        exact nat_dist_mul_case_pn b w c w'1
+
+theorem nat_dist_mul_abs_product_nega (given a b c d : Nat) (assuming hab : Nat.le a b) : nat_dist (a * c + b * d) (a * d + b * c) = nat_dist a b * nat_dist c d := by
+  have hwab : Exists Nat (fun (x : Nat) => b = a + x) := Nat.le_exists a b hab
+  cases hwab
+  case intro
+    rewrite h
+    have htcd : Or (Nat.le d c) (Nat.le c d) := Nat.le_total d c
+    cases htcd
+    case inl
+      have hwcd : Exists Nat (fun (y : Nat) => c = d + y) := Nat.le_exists d c h'1
+      cases hwcd
+      case intro
+        rewrite h'2
+        have hda : nat_dist a (a + w) = w := nat_dist_eq_of_add_left a (a + w) w (Eq.refl Nat (a + w))
+        have hdc : nat_dist (d + w'1) d = w'1 := nat_dist_eq_of_add_right (d + w'1) d w'1 (Eq.refl Nat (d + w'1))
+        rewrite hda
+        rewrite hdc
+        exact nat_dist_mul_case_np a w d w'1
+    case inr
+      have hwcd : Exists Nat (fun (y : Nat) => d = c + y) := Nat.le_exists c d h'1
+      cases hwcd
+      case intro
+        rewrite h'2
+        have hda : nat_dist a (a + w) = w := nat_dist_eq_of_add_left a (a + w) w (Eq.refl Nat (a + w))
+        have hdc : nat_dist c (c + w'1) = w'1 := nat_dist_eq_of_add_left c (c + w'1) w'1 (Eq.refl Nat (c + w'1))
+        rewrite hda
+        rewrite hdc
+        exact nat_dist_mul_case_nn a w c w'1
+
+theorem nat_dist_mul_abs_product (given a b c d : Nat) : nat_dist (a * c + b * d) (a * d + b * c) = nat_dist a b * nat_dist c d := by
+  have htab : Or (Nat.le b a) (Nat.le a b) := Nat.le_total b a
+  cases htab
+  case inl
+    exact nat_dist_mul_abs_product_posa a b c d h
+  case inr
+    exact nat_dist_mul_abs_product_nega a b c d h
+
+theorem z_abs_mul (given x y : Z) : Z.abs (Z.mul x y) = Z.mul (Z.abs x) (Z.abs y) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      have hd : nat_dist (pos * pos'1 + neg * neg'1) (pos * neg'1 + neg * pos'1) = nat_dist pos neg * nat_dist pos'1 neg'1 := nat_dist_mul_abs_product pos neg pos'1 neg'1
+      have hz00 : 0 = 0 * 0 := Eq.symm Nat (0 * 0) 0 (Eq.refl Nat 0)
+      have hpadd : nat_dist pos neg * nat_dist pos'1 neg'1 = nat_dist pos neg * nat_dist pos'1 neg'1 + 0 * 0 := by
+        calc
+          nat_dist pos neg * nat_dist pos'1 neg'1 = nat_dist pos neg * nat_dist pos'1 neg'1 + 0 := Eq.symm Nat (nat_dist pos neg * nat_dist pos'1 neg'1 + 0) (nat_dist pos neg * nat_dist pos'1 neg'1) (Nat.add_zero (nat_dist pos neg * nat_dist pos'1 neg'1))
+          _ = nat_dist pos neg * nat_dist pos'1 neg'1 + 0 * 0 := congrArg Nat Nat (fun (t : Nat) => nat_dist pos neg * nat_dist pos'1 neg'1 + t) 0 (0 * 0) hz00
+      have hpos : nat_dist (pos * pos'1 + neg * neg'1) (pos * neg'1 + neg * pos'1) = nat_dist pos neg * nat_dist pos'1 neg'1 + 0 * 0 := Eq.trans Nat (nat_dist (pos * pos'1 + neg * neg'1) (pos * neg'1 + neg * pos'1)) (nat_dist pos neg * nat_dist pos'1 neg'1) (nat_dist pos neg * nat_dist pos'1 neg'1 + 0 * 0) hd hpadd
+      have hzleft : nat_dist pos neg * 0 + 0 = 0 := by
+        calc
+          nat_dist pos neg * 0 + 0 = 0 + 0 := congrArg Nat Nat (fun (t : Nat) => t + 0) (nat_dist pos neg * 0) 0 (Nat.mul_zero (nat_dist pos neg))
+          _ = 0 := Eq.refl Nat 0
+      have hneg : 0 = nat_dist pos neg * 0 + 0 * nat_dist pos'1 neg'1 := by
+        calc
+          0 = nat_dist pos neg * 0 + 0 := Eq.symm Nat (nat_dist pos neg * 0 + 0) 0 hzleft
+          _ = nat_dist pos neg * 0 + 0 * nat_dist pos'1 neg'1 := Eq.refl Nat (nat_dist pos neg * 0 + 0)
+      exact z_mk_congr (nat_dist (pos * pos'1 + neg * neg'1) (pos * neg'1 + neg * pos'1)) (nat_dist pos neg * nat_dist pos'1 neg'1 + 0 * 0) 0 (nat_dist pos neg * 0 + 0 * nat_dist pos'1 neg'1) hpos hneg
+
+theorem z_abs_mul_ofNat (given x : Z) (given k : Nat) : Z.abs (Z.mul x (Z.ofNat k)) = Z.mul (Z.abs x) (Z.ofNat k) := by
+  cases x
+  case mk
+    have hp0 : (pos * k + neg * 0) = k * pos := by
+      solve poly
+    have hn0 : (pos * 0 + neg * k) = k * neg := by
+      solve poly
+    have hdc : nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = nat_dist (k * pos) (k * neg) := nat_dist_congr (pos * k + neg * 0) (k * pos) (pos * 0 + neg * k) (k * neg) hp0 hn0
+    have hds : nat_dist (k * pos) (k * neg) = k * nat_dist pos neg := nat_dist_mul_left k pos neg
+    have hcomm : k * nat_dist pos neg = (nat_dist pos neg) * k + 0 * 0 := by
+      calc
+        k * nat_dist pos neg = (nat_dist pos neg) * k := Nat.mul_comm k (nat_dist pos neg)
+        _ = (nat_dist pos neg) * k + 0 := Eq.symm Nat ((nat_dist pos neg) * k + 0) ((nat_dist pos neg) * k) (Nat.add_zero ((nat_dist pos neg) * k))
+    have hpos : nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = (nat_dist pos neg) * k + 0 * 0 := by
+      calc
+        nat_dist (pos * k + neg * 0) (pos * 0 + neg * k) = nat_dist (k * pos) (k * neg) := hdc
+        _ = k * nat_dist pos neg := hds
+        _ = (nat_dist pos neg) * k + 0 * 0 := hcomm
+    have hzleft : (nat_dist pos neg) * 0 + 0 = 0 := by
+      calc
+        (nat_dist pos neg) * 0 + 0 = 0 + 0 := congrArg Nat Nat (fun (t : Nat) => t + 0) ((nat_dist pos neg) * 0) 0 (Nat.mul_zero (nat_dist pos neg))
+        _ = 0 := Eq.refl Nat 0
+    have hneg : 0 = (nat_dist pos neg) * 0 + 0 * k := by
+      calc
+        0 = (nat_dist pos neg) * 0 + 0 := Eq.symm Nat ((nat_dist pos neg) * 0 + 0) 0 hzleft
+        _ = (nat_dist pos neg) * 0 + 0 * k := Eq.refl Nat ((nat_dist pos neg) * 0 + 0)
+    exact z_mk_congr (nat_dist (pos * k + neg * 0) (pos * 0 + neg * k)) ((nat_dist pos neg) * k + 0 * 0) 0 ((nat_dist pos neg) * 0 + 0 * k) hpos hneg
+
+theorem z_add_congr (given a b c d : Z) (assuming hab : a = b) (assuming hcd : c = d) : Z.add a c = Z.add b d := by
+  calc
+    Z.add a c = Z.add b c := congrArg Z Z (fun (t : Z) => Z.add t c) a b hab
+    _ = Z.add b d := congrArg Z Z (fun (t : Z) => Z.add b t) c d hcd
+
+theorem z_le_eq_congr_right (given a b c : Z) (assuming heq : a = b) (assuming hle : Z.le c a) : Z.le c b := by
+  cases heq
+  case refl
+    exact hle
+
+theorem nat_add4_pair_swap (given a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) := by
+  solve poly
+
+theorem z_add_le_add (given a b c d : Z) : Z.le a b -> Z.le c d -> Z.le (Z.add a c) (Z.add b d) := by
+  intro h1
+  intro h2
+  have hn1 : Nat.le (a.pos + b.neg) (b.pos + a.neg) := h1
+  have hn2 : Nat.le (c.pos + d.neg) (d.pos + c.neg) := h2
+  have hadd : Nat.le ((a.pos + b.neg) + (c.pos + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) := Nat.add_le_add (a.pos + b.neg) (b.pos + a.neg) (c.pos + d.neg) (d.pos + c.neg) hn1 hn2
+  have hl : (a.pos + b.neg) + (c.pos + d.neg) = (a.pos + c.pos) + (b.neg + d.neg) := nat_add4_pair_swap a.pos b.neg c.pos d.neg
+  have hr : (b.pos + a.neg) + (d.pos + c.neg) = (b.pos + d.pos) + (a.neg + c.neg) := nat_add4_pair_swap b.pos a.neg d.pos c.neg
+  have hstep : Nat.le ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) := nat_le_eq_congr_left ((a.pos + b.neg) + (c.pos + d.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) ((b.pos + a.neg) + (d.pos + c.neg)) hl hadd
+  exact nat_le_eq_congr_right ((b.pos + a.neg) + (d.pos + c.neg)) ((b.pos + d.pos) + (a.neg + c.neg)) ((a.pos + c.pos) + (b.neg + d.neg)) hr hstep
+
+theorem nat_le_trans_add_cancel_core (given pa na pb nb pc nc : Nat) : Nat.le (pa + nb) (pb + na) -> Nat.le (pb + nc) (pc + nb) -> Nat.le (pa + nc) (pc + na) := by
+  intro h1
+  intro h2
+  have hadd : Nat.le ((pa + nb) + (pb + nc)) ((pb + na) + (pc + nb)) := Nat.add_le_add (pa + nb) (pb + na) (pb + nc) (pc + nb) h1 h2
+  have hl : (pa + nb) + (pb + nc) = (pa + nc) + (pb + nb) := by
+    solve poly
+  have hr : (pb + na) + (pc + nb) = (pc + na) + (pb + nb) := by
+    solve poly
+  have hstep : Nat.le ((pa + nc) + (pb + nb)) ((pb + na) + (pc + nb)) := nat_le_eq_congr_left ((pa + nb) + (pb + nc)) ((pa + nc) + (pb + nb)) ((pb + na) + (pc + nb)) hl hadd
+  have hcancelinput : Nat.le ((pa + nc) + (pb + nb)) ((pc + na) + (pb + nb)) := nat_le_eq_congr_right ((pb + na) + (pc + nb)) ((pc + na) + (pb + nb)) ((pa + nc) + (pb + nb)) hr hstep
+  exact Nat.add_le_cancel_right (pa + nc) (pc + na) (pb + nb) hcancelinput
+
+theorem z_le_trans (given a b c : Z) : Z.le a b -> Z.le b c -> Z.le a c := by
+  intro h1
+  intro h2
+  have hn1 : Nat.le (a.pos + b.neg) (b.pos + a.neg) := h1
+  have hn2 : Nat.le (b.pos + c.neg) (c.pos + b.neg) := h2
+  exact nat_le_trans_add_cancel_core a.pos a.neg b.pos b.neg c.pos c.neg hn1 hn2
+
+theorem nat_zle_succ_self_core (given pa na : Nat) : Nat.le (pa + (na + 0)) ((pa + 1) + na) := by
+  have hbase : Nat.le (pa + na) ((pa + na) + 1) := Nat.le_add_right (pa + na) 1
+  have hl : pa + na = pa + (na + 0) := by
+    solve poly
+  have hr : (pa + na) + 1 = (pa + 1) + na := by
+    solve poly
+  have h1 : Nat.le (pa + (na + 0)) ((pa + na) + 1) := nat_le_eq_congr_left (pa + na) (pa + (na + 0)) ((pa + na) + 1) hl hbase
+  exact nat_le_eq_congr_right ((pa + na) + 1) ((pa + 1) + na) (pa + (na + 0)) hr h1
+
+theorem z_le_succ_self (given x : Z) : Z.le x (Z.add x Z.one) := by
+  exact nat_zle_succ_self_core x.pos x.neg
+
+theorem z_lt_implies_le (given x y : Z) : Z.lt x y -> Z.le x y := by
+  intro h
+  have hs : Z.le x (Z.add x Z.one) := z_le_succ_self x
+  exact z_le_trans x (Z.add x Z.one) y hs h
+
+theorem z_lt_trans (given x y z : Z) : Z.lt x y -> Z.lt y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  have h1le : Z.le x y := z_lt_implies_le x y h1
+  have hsucc : Z.le (Z.add x Z.one) (Z.add y Z.one) := z_add_le_add x y Z.one Z.one h1le (Z.le_refl Z.one)
+  exact z_le_trans (Z.add x Z.one) (Z.add y Z.one) z hsucc h2
+
+theorem z_le_lt_trans (given x y z : Z) : Z.le x y -> Z.lt y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  have hsucc : Z.le (Z.add x Z.one) (Z.add y Z.one) := z_add_le_add x y Z.one Z.one h1 (Z.le_refl Z.one)
+  exact z_le_trans (Z.add x Z.one) (Z.add y Z.one) z hsucc h2
+
+theorem z_lt_le_trans (given x y z : Z) : Z.lt x y -> Z.le y z -> Z.lt x z := by
+  intro h1
+  intro h2
+  exact z_le_trans (Z.add x Z.one) y z h1 h2
+
+theorem z_lt_add_le (given x y z w : Z) : Z.lt x y -> Z.le z w -> Z.lt (Z.add x z) (Z.add y w) := by
+  intro h1
+  intro h2
+  have hadd : Z.le (Z.add (Z.add x Z.one) z) (Z.add y w) := z_add_le_add (Z.add x Z.one) y z w h1 h2
+  have heq : Z.eqv (Z.add (Z.add x Z.one) z) (Z.add (Z.add x z) Z.one) := by
+    solve z
+  exact Z.le_congr_left (Z.add (Z.add x Z.one) z) (Z.add (Z.add x z) Z.one) (Z.add y w) heq hadd
+
+theorem z_lt_add (given x y z w : Z) : Z.lt x y -> Z.lt z w -> Z.lt (Z.add x z) (Z.add y w) := by
+  intro h1
+  intro h2
+  have h2le : Z.le z w := z_lt_implies_le z w h2
+  exact z_lt_add_le x y z w h1 h2le
+
+theorem z_le_of_eqv (given a b : Z) : Z.eqv a b -> Z.le a b := by
+  intro h
+  exact nat_le_of_eq (a.pos + b.neg) (b.pos + a.neg) h
+
+theorem z_le_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.le a b -> Z.le a c := by
+  intro heq
+  intro hle
+  have hbc : Z.le b c := z_le_of_eqv b c heq
+  exact z_le_trans a b c hle hbc
+
+theorem zle_ofNat (given m n : Nat) : Nat.le m n -> Z.le (Z.ofNat m) (Z.ofNat n) := by
+  intro h
+  exact nat_le_add_zero_right m n h
+
+theorem z_lt_mul_ofNat_right_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.lt x y -> Z.lt (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := by
+  intro hk
+  intro h
+  have hscale : Z.le (Z.mul (Z.add x Z.one) (Z.ofNat k)) (Z.mul y (Z.ofNat k)) := z_le_mul_ofNat_right (Z.add x Z.one) y k h
+  have hkz : Z.le (Z.ofNat 1) (Z.ofNat k) := zle_ofNat 1 k hk
+  have hbase : Z.le (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) := z_add_le_add (Z.mul x (Z.ofNat k)) (Z.mul x (Z.ofNat k)) (Z.ofNat 1) (Z.ofNat k) (Z.le_refl (Z.mul x (Z.ofNat k))) hkz
+  have hcommute : Z.eqv (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) := by
+    solve z
+  have hstep : Z.le (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) := z_le_eqv_congr_right (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat k)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) hcommute hbase
+  exact z_le_trans (Z.add (Z.mul x (Z.ofNat k)) (Z.ofNat 1)) (Z.mul (Z.add x Z.one) (Z.ofNat k)) (Z.mul y (Z.ofNat k)) hstep hscale
+
+theorem nat_add_eq_zero_left (given a b : Nat) : a + b = 0 -> a = 0 := by
+  intro h
+  have hsub : Nat.sub (a + b) b = a := nat_sub_add_cancel a b
+  have hz : Nat.sub (a + b) b = 0 := by
+    calc
+      Nat.sub (a + b) b = Nat.sub 0 b := congrArg Nat Nat (fun (t : Nat) => Nat.sub t b) (a + b) 0 h
+      _ = 0 := nat_sub_eq_zero_of_le 0 b (Nat.zero_le b)
+  calc
+    a = Nat.sub (a + b) b := Eq.symm Nat (Nat.sub (a + b) b) a hsub
+    _ = 0 := hz
+
+theorem nat_mul_eq_zero_of_pos (given k z : Nat) : Nat.le 1 k -> k * z = 0 -> z = 0 := by
+  intro hk
+  intro hz
+  have hw : Exists Nat (fun (w : Nat) => k = 1 + w) := Nat.le_exists 1 k hk
+  cases hw
+  case intro
+    have hm : k * z = (1 + w) * z := congrArg Nat Nat (fun (t : Nat) => t * z) k (1 + w) h
+    have hzz0 : (1 + w) * z = 0 := by
+      calc
+        (1 + w) * z = k * z := Eq.symm Nat (k * z) ((1 + w) * z) hm
+        _ = 0 := hz
+    have hzz : z + w * z = 0 := hzz0
+    exact nat_add_eq_zero_left z (w * z) hzz
+
+theorem nat_le_of_sub_eq_zero (given a b : Nat) : Nat.sub a b = 0 -> Nat.le a b := by
+  intro hz
+  have ht : Or (Nat.le a b) (Nat.le b a) := Nat.le_total a b
+  cases ht
+  case inl
+    exact h
+  case inr
+    have hsum : Nat.sub a b + b = a := nat_sub_add_of_le a b h
+    have hzero : 0 + b = a := by
+      calc
+        0 + b = Nat.sub a b + b := congrArg Nat Nat (fun (t : Nat) => t + b) 0 (Nat.sub a b) (Eq.symm Nat (Nat.sub a b) 0 hz)
+        _ = a := hsum
+    have hba : b = a := hzero
+    exact nat_le_of_eq a b (Eq.symm Nat b a hba)
+
+theorem nat_mul_le_cancel_left_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (k * a) (k * b) -> Nat.le a b := by
+  intro hk
+  intro h
+  have hzsub : Nat.sub (k * a) (k * b) = 0 := nat_sub_eq_zero_of_le (k * a) (k * b) h
+  have hd : k * Nat.sub a b = Nat.sub (k * a) (k * b) := nat_mul_sub_distrib k a b
+  have hz : k * Nat.sub a b = 0 := by
+    calc
+      k * Nat.sub a b = Nat.sub (k * a) (k * b) := hd
+      _ = 0 := hzsub
+  have hzab : Nat.sub a b = 0 := nat_mul_eq_zero_of_pos k (Nat.sub a b) hk hz
+  exact nat_le_of_sub_eq_zero a b hzab
+
+
+theorem nat_mul_le_cancel_right_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (a * k) (b * k) -> Nat.le a b := by
+  intro hk
+  intro h
+  have hca : k * a = a * k := Nat.mul_comm k a
+  have hcb : k * b = b * k := Nat.mul_comm k b
+  have hleftinput : Nat.le (k * a) (b * k) := nat_le_eq_congr_left (a * k) (k * a) (b * k) (Eq.symm Nat (k * a) (a * k) hca) h
+  have hleft : Nat.le (k * a) (k * b) := nat_le_eq_congr_right (b * k) (k * b) (k * a) (Eq.symm Nat (k * b) (b * k) hcb) hleftinput
+  exact nat_mul_le_cancel_left_pos k a b hk hleft
+
+theorem z_le_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.le (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) -> Z.le x y := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro hk
+      intro h
+      have hmessy : Nat.le ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) := h
+      have hl : (pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k) = (pos + neg'1) * k := by
+        solve poly
+      have hr : (pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k) = (pos'1 + neg) * k := by
+        solve poly
+      have hfact : Nat.le ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) := nat_le_eq_congr_left ((pos * k + neg * 0) + (pos'1 * 0 + neg'1 * k)) ((pos + neg'1) * k) ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) hl hmessy
+      have hfact2 : Nat.le ((pos + neg'1) * k) ((pos'1 + neg) * k) := nat_le_eq_congr_right ((pos'1 * k + neg'1 * 0) + (pos * 0 + neg * k)) ((pos'1 + neg) * k) ((pos + neg'1) * k) hr hfact
+      exact nat_mul_le_cancel_right_pos k (pos + neg'1) (pos'1 + neg) hk hfact2
+
+theorem z_eqv_symm (given a b : Z) : Z.eqv a b -> Z.eqv b a := by
+  intro h
+  exact Eq.symm Nat (a.pos + b.neg) (b.pos + a.neg) h
+
+theorem nat_le_add_right_explicit (given a b : Nat) : Nat.le b (a + b) := by
+  have h : Nat.le b (b + a) := Nat.le_add_right b a
+  have hc : b + a = a + b := Nat.add_comm b a
+  exact nat_le_eq_congr_right (b + a) (a + b) b hc h
+
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+
+theorem nat_succ_neq_zero (given n : Nat) : Nat.succ n = 0 -> False := by
+  intro h
+  exact Eq.rec.{1,0} Nat 0 (fun (m : Nat) (hh : 0 = m) => nat_is_zero m) True.intro (Nat.succ n) (Eq.symm Nat (Nat.succ n) 0 h)
+
+theorem nat_pos_of_mul_pos (given k z : Nat) : Nat.le 1 k -> Nat.le 1 (k * z) -> Nat.le 1 z := by
+  cases z
+  case zero
+    intro hk
+    intro hp
+    have hz : k * 0 = 0 := Nat.mul_zero k
+    have hp0 : Nat.le 1 0 := nat_le_eq_congr_right (k * 0) 0 1 hz hp
+    have hw : Exists Nat (fun (w : Nat) => 0 = 1 + w) := Nat.le_exists 1 0 hp0
+    cases hw
+    case intro
+      have hsucc : Nat.succ w = 0 := Eq.symm Nat 0 (Nat.succ w) h
+      have hf : False := nat_succ_neq_zero w hsucc
+      exact False.rec.{0} (fun (x : False) => Nat.le 1 0) hf
+  case succ
+    intro hk
+    intro hp
+    exact Nat.le_add_right 1 n
+
+theorem nat_add_one_right (given a : Nat) : a + 1 = Nat.succ a := by
+  calc
+    a + 1 = Nat.succ (a + 0) := Nat.add_succ a 0
+    _ = Nat.succ a := congrArg Nat Nat Nat.succ (a + 0) a (Nat.add_zero a)
+
+theorem nat_sub_pos_of_le_succ (given a b : Nat) : Nat.le (Nat.succ a) b -> Nat.le 1 (Nat.sub b a) := by
+  intro h
+  have hw : Exists Nat (fun (w : Nat) => b = Nat.succ a + w) := Nat.le_exists (Nat.succ a) b h
+  cases hw
+  case intro
+    have hsub : Nat.sub b a = Nat.sub (Nat.succ a + w) a := congrArg Nat Nat (fun (t : Nat) => Nat.sub t a) b (Nat.succ a + w) h'1
+    have ha1 : a + 1 = Nat.succ a := nat_add_one_right a
+    have hsucca : Nat.succ a = a + 1 := Eq.symm Nat (a + 1) (Nat.succ a) ha1
+    have hs0 : Nat.succ a + w = (a + 1) + w := congrArg Nat Nat (fun (t : Nat) => t + w) (Nat.succ a) (a + 1) hsucca
+    have hs1 : (a + 1) + w = (1 + w) + a := by
+      solve poly
+    have hsum : Nat.succ a + w = (1 + w) + a := Eq.trans Nat (Nat.succ a + w) ((a + 1) + w) ((1 + w) + a) hs0 hs1
+    have hsub2 : Nat.sub (Nat.succ a + w) a = Nat.sub ((1 + w) + a) a := congrArg Nat Nat (fun (t : Nat) => Nat.sub t a) (Nat.succ a + w) ((1 + w) + a) hsum
+    have hcancel : Nat.sub ((1 + w) + a) a = 1 + w := nat_sub_add_cancel (1 + w) a
+    have hleft : Nat.sub b a = Nat.sub ((1 + w) + a) a := Eq.trans Nat (Nat.sub b a) (Nat.sub (Nat.succ a + w) a) (Nat.sub ((1 + w) + a) a) hsub hsub2
+    have hall : Nat.sub b a = 1 + w := Eq.trans Nat (Nat.sub b a) (Nat.sub ((1 + w) + a) a) (1 + w) hleft hcancel
+    have hpos : Nat.le 1 (1 + w) := Nat.le_add_right 1 w
+    have hallr : 1 + w = Nat.sub b a := Eq.symm Nat (Nat.sub b a) (1 + w) hall
+    exact nat_le_eq_congr_right (1 + w) (Nat.sub b a) 1 hallr hpos
+
+theorem nat_le_succ_of_sub_pos (given a b : Nat) : Nat.le 1 (Nat.sub b a) -> Nat.le (Nat.succ a) b := by
+  intro hp
+  have ht : Or (Nat.le a b) (Nat.le b a) := Nat.le_total a b
+  cases ht
+  case inl
+    have hw : Exists Nat (fun (w : Nat) => Nat.sub b a = 1 + w) := Nat.le_exists 1 (Nat.sub b a) hp
+    cases hw
+    case intro
+      have hcongr : Nat.sub b a + a = (1 + w) + a := congrArg Nat Nat (fun (t : Nat) => t + a) (Nat.sub b a) (1 + w) h'1
+      have hadd : Nat.sub b a + a = b := nat_sub_add_of_le b a h
+      have hcongrr : (1 + w) + a = Nat.sub b a + a := Eq.symm Nat (Nat.sub b a + a) ((1 + w) + a) hcongr
+      have hrew : (1 + w) + a = b := Eq.trans Nat ((1 + w) + a) (Nat.sub b a + a) b hcongrr hadd
+      have ha1 : a + 1 = Nat.succ a := nat_add_one_right a
+      have hsucca : Nat.succ a = a + 1 := Eq.symm Nat (a + 1) (Nat.succ a) ha1
+      have hs0 : Nat.succ a + w = (a + 1) + w := congrArg Nat Nat (fun (t : Nat) => t + w) (Nat.succ a) (a + 1) hsucca
+      have hs1 : (a + 1) + w = (1 + w) + a := by
+        solve poly
+      have hsuccsum : Nat.succ a + w = (1 + w) + a := Eq.trans Nat (Nat.succ a + w) ((a + 1) + w) ((1 + w) + a) hs0 hs1
+      have htarget : Nat.succ a + w = b := Eq.trans Nat (Nat.succ a + w) ((1 + w) + a) b hsuccsum hrew
+      have hle : Nat.le (Nat.succ a) (Nat.succ a + w) := Nat.le_add_right (Nat.succ a) w
+      exact nat_le_eq_congr_right (Nat.succ a + w) b (Nat.succ a) htarget hle
+  case inr
+    have hz : Nat.sub b a = 0 := nat_sub_eq_zero_of_le b a h
+    have hp0 : Nat.le 1 0 := nat_le_eq_congr_right (Nat.sub b a) 0 1 hz hp
+    have hw : Exists Nat (fun (w : Nat) => 0 = 1 + w) := Nat.le_exists 1 0 hp0
+    cases hw
+    case intro
+      have hsucc : Nat.succ w = 0 := Eq.symm Nat 0 (Nat.succ w) h'1
+      have hf : False := nat_succ_neq_zero w hsucc
+      exact False.rec.{0} (fun (x : False) => Nat.le (Nat.succ a) b) hf
+
+theorem nat_mul_lt_cancel_right_pos (given k a b : Nat) : Nat.le 1 k -> Nat.le (a * k + 1) (b * k) -> Nat.le (Nat.succ a) b := by
+  intro hk
+  intro hs
+  have hsucc : a * k + 1 = Nat.succ (a * k) := nat_add_one_right (a * k)
+  have hs2 : Nat.le (Nat.succ (a * k)) (b * k) := nat_le_eq_congr_left (a * k + 1) (Nat.succ (a * k)) (b * k) hsucc hs
+  have hsubpos : Nat.le 1 (Nat.sub (b * k) (a * k)) := nat_sub_pos_of_le_succ (a * k) (b * k) hs2
+  have hd : k * Nat.sub b a = Nat.sub (k * b) (k * a) := nat_mul_sub_distrib k b a
+  have hcb : k * b = b * k := Nat.mul_comm k b
+  have hca : k * a = a * k := Nat.mul_comm k a
+  have hc1 : Nat.sub (k * b) (k * a) = Nat.sub (b * k) (k * a) := congrArg Nat Nat (fun (t : Nat) => Nat.sub t (k * a)) (k * b) (b * k) hcb
+  have hc2 : Nat.sub (b * k) (k * a) = Nat.sub (b * k) (a * k) := congrArg Nat Nat (fun (t : Nat) => Nat.sub (b * k) t) (k * a) (a * k) hca
+  have hc : Nat.sub (k * b) (k * a) = Nat.sub (b * k) (a * k) := Eq.trans Nat (Nat.sub (k * b) (k * a)) (Nat.sub (b * k) (k * a)) (Nat.sub (b * k) (a * k)) hc1 hc2
+  have hd2 : k * Nat.sub b a = Nat.sub (b * k) (a * k) := Eq.trans Nat (k * Nat.sub b a) (Nat.sub (k * b) (k * a)) (Nat.sub (b * k) (a * k)) hd hc
+  have hd2r : Nat.sub (b * k) (a * k) = k * Nat.sub b a := Eq.symm Nat (k * Nat.sub b a) (Nat.sub (b * k) (a * k)) hd2
+  have hfactpos : Nat.le 1 (k * Nat.sub b a) := nat_le_eq_congr_right (Nat.sub (b * k) (a * k)) (k * Nat.sub b a) 1 hd2r hsubpos
+  have hbapos : Nat.le 1 (Nat.sub b a) := nat_pos_of_mul_pos k (Nat.sub b a) hk hfactpos
+  exact nat_le_succ_of_sub_pos a b hbapos
+
+theorem z_lt_mul_ofNat_right_cancel_pos (given x y : Z) (given k : Nat) : Nat.le 1 k -> Z.lt (Z.mul x (Z.ofNat k)) (Z.mul y (Z.ofNat k)) -> Z.lt x y := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro hk
+      intro h
+      have hmessy : Nat.le (((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k)) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) := h
+      have hl : ((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k) = (pos + neg'1) * k + 1 := by
+        solve poly
+      have hr : (pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0) = (pos'1 + neg) * k := by
+        solve poly
+      have hfact : Nat.le ((pos + neg'1) * k + 1) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) := nat_le_eq_congr_left (((pos * k + neg * 0) + 1) + (pos'1 * 0 + neg'1 * k)) ((pos + neg'1) * k + 1) ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) hl hmessy
+      have hfact2 : Nat.le ((pos + neg'1) * k + 1) ((pos'1 + neg) * k) := nat_le_eq_congr_right ((pos'1 * k + neg'1 * 0) + ((pos * 0 + neg * k) + 0)) ((pos'1 + neg) * k) ((pos + neg'1) * k + 1) hr hfact
+      have hcore : Nat.le (Nat.succ (pos + neg'1)) (pos'1 + neg) := nat_mul_lt_cancel_right_pos k (pos + neg'1) (pos'1 + neg) hk hfact2
+      have hone : (pos + neg'1) + 1 = Nat.succ (pos + neg'1) := nat_add_one_right (pos + neg'1)
+      have honer : Nat.succ (pos + neg'1) = (pos + neg'1) + 1 := Eq.symm Nat ((pos + neg'1) + 1) (Nat.succ (pos + neg'1)) hone
+      have htl0 : (pos + neg'1) + 1 = (pos + 1) + neg'1 := by
+        solve poly
+      have htl : Nat.succ (pos + neg'1) = (pos + 1) + neg'1 := Eq.trans Nat (Nat.succ (pos + neg'1)) ((pos + neg'1) + 1) ((pos + 1) + neg'1) honer htl0
+      have htr : pos'1 + neg = pos'1 + (neg + 0) := by
+        solve poly
+      have hm1 : Nat.le ((pos + 1) + neg'1) (pos'1 + neg) := nat_le_eq_congr_left (Nat.succ (pos + neg'1)) ((pos + 1) + neg'1) (pos'1 + neg) htl hcore
+      exact nat_le_eq_congr_right (pos'1 + neg) (pos'1 + (neg + 0)) ((pos + 1) + neg'1) htr hm1
+
+theorem z_lt_eqv_congr_right (given a b c : Z) : Z.eqv b c -> Z.lt a b -> Z.lt a c := by
+  intro heq
+  intro hlt
+  have hbc : Z.le b c := z_le_of_eqv b c heq
+  exact z_lt_le_trans a b c hlt hbc
+
+theorem z_eqv_trans (given x y z : Z) : Z.eqv x y -> Z.eqv y z -> Z.eqv x z := by
+  cases x
+  case mk
+    cases y
+    case mk
+      cases z
+      case mk
+        intro h1
+        intro h2
+        have h1z : (pos + neg'1) + neg'2 = (pos'1 + neg) + neg'2 := congrArg Nat Nat (fun (t : Nat) => t + neg'2) (pos + neg'1) (pos'1 + neg) h1
+        have h2x : (pos'1 + neg'2) + neg = (pos'2 + neg'1) + neg := congrArg Nat Nat (fun (t : Nat) => t + neg) (pos'1 + neg'2) (pos'2 + neg'1) h2
+        have hmid : (pos'1 + neg) + neg'2 = (pos'1 + neg'2) + neg := by
+          solve poly
+        have hleft : (pos + neg'1) + neg'2 = (pos + neg'2) + neg'1 := by
+          solve poly
+        have hright : (pos'2 + neg'1) + neg = (pos'2 + neg) + neg'1 := by
+          solve poly
+        have hcommon : (pos + neg'2) + neg'1 = (pos'2 + neg) + neg'1 := by
+          calc
+            (pos + neg'2) + neg'1 = (pos + neg'1) + neg'2 := Eq.symm Nat ((pos + neg'1) + neg'2) ((pos + neg'2) + neg'1) hleft
+            _ = (pos'1 + neg) + neg'2 := h1z
+            _ = (pos'1 + neg'2) + neg := hmid
+            _ = (pos'2 + neg'1) + neg := h2x
+            _ = (pos'2 + neg) + neg'1 := hright
+        exact Nat.add_cancel_right (pos + neg'2) (pos'2 + neg) neg'1 hcommon
+
+theorem nat_le_antisymm (given a b : Nat) : Nat.le a b -> Nat.le b a -> a = b := by
+  intro h1
+  intro h2
+  have hz : Nat.sub b a = 0 := nat_sub_eq_zero_of_le b a h2
+  have hadd : Nat.sub b a + a = b := nat_sub_add_of_le b a h1
+  have hcongr : Nat.sub b a + a = 0 + a := congrArg Nat Nat (fun (t : Nat) => t + a) (Nat.sub b a) 0 hz
+  have ha : a = Nat.sub b a + a := Eq.symm Nat (Nat.sub b a + a) (0 + a) hcongr
+  exact Eq.trans Nat a (Nat.sub b a + a) b ha hadd
+
+theorem nat_add_eq_congr (given a b c d : Nat) : a = b -> c = d -> a + c = b + d := by
+  intro h1
+  intro h2
+  have hleft : a + c = b + c := congrArg Nat Nat (fun (t : Nat) => t + c) a b h1
+  have hright : b + c = b + d := congrArg Nat Nat (fun (t : Nat) => b + t) c d h2
+  exact Eq.trans Nat (a + c) (b + c) (b + d) hleft hright
+
+theorem z_add_eqv_congr (given x1 x2 y1 y2 : Z) : Z.eqv x1 x2 -> Z.eqv y1 y2 -> Z.eqv (Z.add x1 y1) (Z.add x2 y2) := by
+  cases x1
+  case mk
+    cases x2
+    case mk
+      cases y1
+      case mk
+        cases y2
+        case mk
+          intro h1
+          intro h2
+          have hsum : (pos + neg'1) + (pos'2 + neg'3) = (pos'1 + neg) + (pos'3 + neg'2) := nat_add_eq_congr (pos + neg'1) (pos'1 + neg) (pos'2 + neg'3) (pos'3 + neg'2) h1 h2
+          have hleft : (pos + pos'2) + (neg'1 + neg'3) = (pos + neg'1) + (pos'2 + neg'3) := by
+            solve poly
+          have hright : (pos'1 + neg) + (pos'3 + neg'2) = (pos'1 + pos'3) + (neg + neg'2) := by
+            solve poly
+          have hchain1 : (pos + pos'2) + (neg'1 + neg'3) = (pos'1 + neg) + (pos'3 + neg'2) := Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos + neg'1) + (pos'2 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) hleft hsum
+          exact Eq.trans Nat ((pos + pos'2) + (neg'1 + neg'3)) ((pos'1 + neg) + (pos'3 + neg'2)) ((pos'1 + pos'3) + (neg + neg'2)) hchain1 hright
+
+theorem z_mul_eqv_congr_right (given x y z : Z) : Z.eqv x y -> Z.eqv (Z.mul z x) (Z.mul z y) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      cases z
+      case mk
+        intro h
+        have hsp_raw : pos'2 * (pos + neg'1) = pos'2 * (pos'1 + neg) := congrArg Nat Nat (fun (t : Nat) => pos'2 * t) (pos + neg'1) (pos'1 + neg) h
+        have hdpl : pos'2 * pos + pos'2 * neg'1 = pos'2 * (pos + neg'1) := by
+          solve poly
+        have hdpr : pos'2 * (pos'1 + neg) = pos'2 * pos'1 + pos'2 * neg := by
+          solve poly
+        have hsp_mid : pos'2 * pos + pos'2 * neg'1 = pos'2 * (pos'1 + neg) := Eq.trans Nat (pos'2 * pos + pos'2 * neg'1) (pos'2 * (pos + neg'1)) (pos'2 * (pos'1 + neg)) hdpl hsp_raw
+        have hsp : pos'2 * pos + pos'2 * neg'1 = pos'2 * pos'1 + pos'2 * neg := Eq.trans Nat (pos'2 * pos + pos'2 * neg'1) (pos'2 * (pos'1 + neg)) (pos'2 * pos'1 + pos'2 * neg) hsp_mid hdpr
+        have hsn_raw : neg'2 * (pos + neg'1) = neg'2 * (pos'1 + neg) := congrArg Nat Nat (fun (t : Nat) => neg'2 * t) (pos + neg'1) (pos'1 + neg) h
+        have hdnl : neg'2 * pos + neg'2 * neg'1 = neg'2 * (pos + neg'1) := by
+          solve poly
+        have hdnr : neg'2 * (pos'1 + neg) = neg'2 * pos'1 + neg'2 * neg := by
+          solve poly
+        have hsn_mid : neg'2 * pos + neg'2 * neg'1 = neg'2 * (pos'1 + neg) := Eq.trans Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * (pos + neg'1)) (neg'2 * (pos'1 + neg)) hdnl hsn_raw
+        have hsn_forward : neg'2 * pos + neg'2 * neg'1 = neg'2 * pos'1 + neg'2 * neg := Eq.trans Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * (pos'1 + neg)) (neg'2 * pos'1 + neg'2 * neg) hsn_mid hdnr
+        have hsn : neg'2 * pos'1 + neg'2 * neg = neg'2 * pos + neg'2 * neg'1 := Eq.symm Nat (neg'2 * pos + neg'2 * neg'1) (neg'2 * pos'1 + neg'2 * neg) hsn_forward
+        have hsum : (pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg) = (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) := nat_add_eq_congr (pos'2 * pos + pos'2 * neg'1) (pos'2 * pos'1 + pos'2 * neg) (neg'2 * pos'1 + neg'2 * neg) (neg'2 * pos + neg'2 * neg'1) hsp hsn
+        have hleft : (pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1) = (pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg) := by
+          solve poly
+        have hright : (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) = (pos'2 * pos'1 + neg'2 * neg'1) + (pos'2 * neg + neg'2 * pos) := by
+          solve poly
+        have hchain : (pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1) = (pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1) := Eq.trans Nat ((pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1)) ((pos'2 * pos + pos'2 * neg'1) + (neg'2 * pos'1 + neg'2 * neg)) ((pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1)) hleft hsum
+        exact Eq.trans Nat ((pos'2 * pos + neg'2 * neg) + (pos'2 * neg'1 + neg'2 * pos'1)) ((pos'2 * pos'1 + pos'2 * neg) + (neg'2 * pos + neg'2 * neg'1)) ((pos'2 * pos'1 + neg'2 * neg'1) + (pos'2 * neg + neg'2 * pos)) hchain hright
+
+theorem z_mul_comm_eqv (given x y : Z) : Z.eqv (Z.mul x y) (Z.mul y x) := by
+  solve z
+
+theorem z_mul_eqv_congr (given x1 x2 y1 y2 : Z) : Z.eqv x1 x2 -> Z.eqv y1 y2 -> Z.eqv (Z.mul x1 y1) (Z.mul x2 y2) := by
+  intro h1
+  intro h2
+  have hy : Z.eqv (Z.mul x1 y1) (Z.mul x1 y2) := z_mul_eqv_congr_right y1 y2 x1 h2
+  have hx : Z.eqv (Z.mul y2 x1) (Z.mul y2 x2) := z_mul_eqv_congr_right x1 x2 y2 h1
+  have hc1 : Z.eqv (Z.mul x1 y2) (Z.mul y2 x1) := z_mul_comm_eqv x1 y2
+  have hc2 : Z.eqv (Z.mul y2 x2) (Z.mul x2 y2) := z_mul_comm_eqv y2 x2
+  have htr1 : Z.eqv (Z.mul x1 y1) (Z.mul y2 x1) := z_eqv_trans (Z.mul x1 y1) (Z.mul x1 y2) (Z.mul y2 x1) hy hc1
+  have htr2 : Z.eqv (Z.mul x1 y1) (Z.mul y2 x2) := z_eqv_trans (Z.mul x1 y1) (Z.mul y2 x1) (Z.mul y2 x2) htr1 hx
+  exact z_eqv_trans (Z.mul x1 y1) (Z.mul y2 x2) (Z.mul x2 y2) htr2 hc2
+
+theorem z_eqv_refl (given x : Z) : Z.eqv x x := by
+  solve z
+
+
+theorem z_neg_mul_eqv_congr (given x y A B : Z) : Z.eqv (Z.mul x B) (Z.mul y A) -> Z.eqv (Z.mul (Z.neg x) B) (Z.mul (Z.neg y) A) := by
+  intro h
+  have hs : Z.eqv (Z.mul (Z.neg Z.one) (Z.mul x B)) (Z.mul (Z.neg Z.one) (Z.mul y A)) := z_mul_eqv_congr_right (Z.mul x B) (Z.mul y A) (Z.neg Z.one) h
+  have hl : Z.eqv (Z.mul (Z.neg x) B) (Z.mul (Z.neg Z.one) (Z.mul x B)) := by
+    solve z
+  have hr : Z.eqv (Z.mul (Z.neg Z.one) (Z.mul y A)) (Z.mul (Z.neg y) A) := by
+    solve z
+  have hchain : Z.eqv (Z.mul (Z.neg x) B) (Z.mul (Z.neg Z.one) (Z.mul y A)) := z_eqv_trans (Z.mul (Z.neg x) B) (Z.mul (Z.neg Z.one) (Z.mul x B)) (Z.mul (Z.neg Z.one) (Z.mul y A)) hl hs
+  exact z_eqv_trans (Z.mul (Z.neg x) B) (Z.mul (Z.neg Z.one) (Z.mul y A)) (Z.mul (Z.neg y) A) hchain hr
+
+
+theorem z_abs_eqv_congr (given x y : Z) : Z.eqv x y -> Z.eqv (Z.abs x) (Z.abs y) := by
+  cases x
+  case mk
+    cases y
+    case mk
+      intro h
+      have hd : nat_dist pos neg = nat_dist pos'1 neg'1 := by
+        calc
+          nat_dist pos neg = nat_dist (pos + neg'1) (neg + neg'1) := Eq.symm Nat (nat_dist (pos + neg'1) (neg + neg'1)) (nat_dist pos neg) (nat_dist_add_right_cancel neg'1 pos neg)
+          _ = nat_dist (pos'1 + neg) (neg + neg'1) := congrArg Nat Nat (fun (t : Nat) => nat_dist t (neg + neg'1)) (pos + neg'1) (pos'1 + neg) h
+          _ = nat_dist (pos'1 + neg) (neg'1 + neg) := congrArg Nat Nat (fun (t : Nat) => nat_dist (pos'1 + neg) t) (neg + neg'1) (neg'1 + neg) (Nat.add_comm neg neg'1)
+          _ = nat_dist pos'1 neg'1 := nat_dist_add_right_cancel neg pos'1 neg'1
+      exact congrArg Nat Nat (fun (t : Nat) => t + 0) (nat_dist pos neg) (nat_dist pos'1 neg'1) hd
+
+
+theorem z_eqv_eq_congr_left (given a b c : Z) : a = b -> Z.eqv a c -> Z.eqv b c := by
+  intro heq
+  intro h
+  cases heq
+  case refl
+    exact h
+
+
+theorem z_eqv_eq_congr_right (given a b c : Z) : a = b -> Z.eqv c a -> Z.eqv c b := by
+  intro heq
+  intro h
+  cases heq
+  case refl
+    exact h
+
+theorem z_nonneg_eqv_ofNat (given z : Z) : Z.le Z.zero z -> Exists Nat (fun (k : Nat) => Z.eqv z (Z.ofNat k)) := by
+  cases z
+  case mk
+    intro h
+    have hp0 : Nat.le neg (pos + 0) := h
+    have hnp : Nat.le neg pos := nat_le_eq_congr_right (pos + 0) pos neg (Nat.add_zero pos) hp0
+    have hw : Exists Nat (fun (k : Nat) => pos = neg + k) := Nat.le_exists neg pos hnp
+    cases hw
+    case intro
+      have hcross : pos + 0 = w + neg := by
+        calc
+          pos + 0 = pos := Nat.add_zero pos
+          _ = neg + w := h'1
+          _ = w + neg := Nat.add_comm neg w
+      exact Exists.intro Nat (fun (k : Nat) => Z.eqv (Z.mk pos neg) (Z.ofNat k)) w hcross
+
+theorem z_le_mul_nonneg_right (given x y z : Z) : Z.le x y -> Z.le Z.zero z -> Z.le (Z.mul x z) (Z.mul y z) := by
+  intro hxy
+  intro hz
+  have hex : Exists Nat (fun (k : Nat) => Z.eqv z (Z.ofNat k)) := z_nonneg_eqv_ofNat z hz
+  cases hex
+  case intro
+    have hk : Z.le (Z.mul x (Z.ofNat w)) (Z.mul y (Z.ofNat w)) := z_le_mul_ofNat_right x y w hxy
+    have hxz : Z.eqv (Z.mul x z) (Z.mul x (Z.ofNat w)) := z_mul_eqv_congr x x z (Z.ofNat w) (z_eqv_refl x) h
+    have hyz : Z.eqv (Z.mul y z) (Z.mul y (Z.ofNat w)) := z_mul_eqv_congr y y z (Z.ofNat w) (z_eqv_refl y) h
+    have hxeq : Z.eqv (Z.mul x (Z.ofNat w)) (Z.mul x z) := z_eqv_symm (Z.mul x z) (Z.mul x (Z.ofNat w)) hxz
+    have hyeq : Z.eqv (Z.mul y (Z.ofNat w)) (Z.mul y z) := z_eqv_symm (Z.mul y z) (Z.mul y (Z.ofNat w)) hyz
+    have hleft : Z.le (Z.mul x z) (Z.mul y (Z.ofNat w)) := Z.le_congr_left (Z.mul x (Z.ofNat w)) (Z.mul x z) (Z.mul y (Z.ofNat w)) hxeq hk
+    exact z_le_eqv_congr_right (Z.mul x z) (Z.mul y (Z.ofNat w)) (Z.mul y z) hyeq hleft
+
+theorem z_pos_eqv_ofNat_pos (given z : Z) : Z.lt Z.zero z -> Exists Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv z (Z.ofNat k))) := by
+  cases z
+  case mk
+    intro h
+    have hs0 : Nat.le (Nat.succ neg) (pos + 0) := h
+    have hs : Nat.le (Nat.succ neg) pos := nat_le_eq_congr_right (pos + 0) pos (Nat.succ neg) (Nat.add_zero pos) hs0
+    have hw : Exists Nat (fun (k : Nat) => pos = Nat.succ neg + k) := Nat.le_exists (Nat.succ neg) pos hs
+    cases hw
+    case intro
+      have hsucc : Nat.succ neg = neg + 1 := Eq.symm Nat (neg + 1) (Nat.succ neg) (nat_add_one_right neg)
+      have hswap1 : Nat.succ neg + w = (neg + 1) + w := congrArg Nat Nat (fun (t : Nat) => t + w) (Nat.succ neg) (neg + 1) hsucc
+      have hswap2 : (neg + 1) + w = neg + (w + 1) := by
+        solve poly
+      have hp : pos = neg + (w + 1) := by
+        calc
+          pos = Nat.succ neg + w := h'1
+          _ = (neg + 1) + w := hswap1
+          _ = neg + (w + 1) := hswap2
+      have hcross : pos + 0 = (w + 1) + neg := by
+        calc
+          pos + 0 = pos := Nat.add_zero pos
+          _ = neg + (w + 1) := hp
+          _ = (w + 1) + neg := Nat.add_comm neg (w + 1)
+      have hposq : Nat.le 1 (w + 1) := nat_le_add_right_explicit w 1
+      have hboth : And (Nat.le 1 (w + 1)) (Z.eqv (Z.mk pos neg) (Z.ofNat (w + 1))) := And.intro (Nat.le 1 (w + 1)) (Z.eqv (Z.mk pos neg) (Z.ofNat (w + 1))) hposq hcross
+      exact Exists.intro Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv (Z.mk pos neg) (Z.ofNat k))) (w + 1) hboth
+
+theorem z_lt_mul_pos_right (given x y z : Z) : Z.lt x y -> Z.lt Z.zero z -> Z.lt (Z.mul x z) (Z.mul y z) := by
+  intro hxy
+  intro hz
+  have hex : Exists Nat (fun (k : Nat) => And (Nat.le 1 k) (Z.eqv z (Z.ofNat k))) := z_pos_eqv_ofNat_pos z hz
+  cases hex
+  case intro
+    cases h
+    case intro
+      have hk : Z.lt (Z.mul x (Z.ofNat w)) (Z.mul y (Z.ofNat w)) := z_lt_mul_ofNat_right_pos x y w left hxy
+      have hxz : Z.eqv (Z.mul x z) (Z.mul x (Z.ofNat w)) := z_mul_eqv_congr x x z (Z.ofNat w) (z_eqv_refl x) right
+      have hyz : Z.eqv (Z.mul y z) (Z.mul y (Z.ofNat w)) := z_mul_eqv_congr y y z (Z.ofNat w) (z_eqv_refl y) right
+      have hxeq : Z.eqv (Z.mul x (Z.ofNat w)) (Z.mul x z) := z_eqv_symm (Z.mul x z) (Z.mul x (Z.ofNat w)) hxz
+      have hyeq : Z.eqv (Z.mul y (Z.ofNat w)) (Z.mul y z) := z_eqv_symm (Z.mul y z) (Z.mul y (Z.ofNat w)) hyz
+      have hleft : Z.lt (Z.mul x z) (Z.mul y (Z.ofNat w)) := Z.lt_congr_left (Z.mul x (Z.ofNat w)) (Z.mul x z) (Z.mul y (Z.ofNat w)) hxeq hk
+      exact z_lt_eqv_congr_right (Z.mul x z) (Z.mul y (Z.ofNat w)) (Z.mul y z) hyeq hleft
+
+theorem z_lt_zero_ofNat_pos (given k : Nat) : Nat.le 1 k -> Z.lt Z.zero (Z.ofNat k) := by
+  intro hk
+  have hkk0 : k = k + 0 := Eq.symm Nat (k + 0) k (Nat.add_zero k)
+  exact nat_le_eq_congr_right k (k + 0) 1 hkk0 hk

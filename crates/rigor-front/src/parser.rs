@@ -11,13 +11,14 @@ pub struct Parser {
     toks: Vec<Tok>,
     pos: usize,
     depth: usize, // parenthesis depth: newlines are skipped when > 0
+    let_init_depth: usize, // inside a let initializer, where `in` terminates the value
 }
 
 type PResult<T> = Result<T, String>;
 
 impl Parser {
     pub fn new(toks: Vec<Tok>) -> Self {
-        Parser { toks, pos: 0, depth: 0 }
+        Parser { toks, pos: 0, depth: 0, let_init_depth: 0 }
     }
 
     fn peek(&self) -> Option<&Tok> {
@@ -368,7 +369,10 @@ impl Parser {
                 None
             };
             self.expect(&Tok::Assign)?;
-            let val = self.parse_term()?;
+            self.let_init_depth += 1;
+            let val = self.parse_term();
+            self.let_init_depth -= 1;
+            let val = val?;
             if !self.at_ident("in") {
                 return Err("let expression needs 'in'".into());
             }
@@ -515,6 +519,7 @@ impl Parser {
         loop {
             self.skip_newlines_deep();
             match self.peek() {
+                Some(Tok::Ident(s)) if s == "in" && self.let_init_depth > 0 => break,
                 Some(Tok::Ident(_)) | Some(Tok::Num(_)) | Some(Tok::Str(_)) | Some(Tok::LParen) | Some(Tok::Underscore) => {
                     let a = self.parse_postfix()?;
                     f = STerm::App(Box::new(f), Box::new(a));
@@ -536,7 +541,11 @@ impl Parser {
                         self.bump();
                         let mut levels = Vec::new();
                         loop {
-                            levels.push(self.expect_ident()?);
+                            match self.bump() {
+                                Some(Tok::Ident(s)) => levels.push(s),
+                                Some(Tok::Num(n)) => levels.push(n.to_string()),
+                                other => return Err(format!("expected universe level, found {}", other.as_ref().map(describe).unwrap_or_else(|| "end of input".to_string()))),
+                            }
                             if matches!(self.peek(), Some(Tok::Comma)) {
                                 self.bump();
                             } else {
@@ -794,6 +803,8 @@ fn parse_tactic_line(toks: &[Tok], rest: &mut &[Line], base: usize) -> PResult<T
         "solve" => {
             match toks.get(1) {
                 Some(Tok::Ident(s)) if s == "poly" => Ok(Tactic::Solve(SolveKind::Poly)),
+                Some(Tok::Ident(s)) if s == "rat" => Ok(Tactic::Solve(SolveKind::Rat)),
+                Some(Tok::Ident(s)) if s == "z" => Ok(Tactic::Solve(SolveKind::Z)),
                 Some(Tok::Ident(s)) if s == "sat" => Ok(Tactic::Solve(SolveKind::Sat)),
                 Some(Tok::Ident(s)) if s == "farkas" => {
                     let mut mults = Vec::new();

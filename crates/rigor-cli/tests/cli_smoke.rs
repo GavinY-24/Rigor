@@ -3,8 +3,8 @@
 //! 3 unknown-resource, 4 usage/IO.
 
 use std::fs;
-use std::path::PathBuf;
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 fn rigor() -> Command {
@@ -32,26 +32,60 @@ fn build_verify_and_corruption_exit_codes() {
     let challenge = dir.join("demo.rigorc");
 
     let out = rigor()
-        .args(["build", src.to_str().unwrap(), "-o", bundle.to_str().unwrap(), "--challenge", "main", "--challenge-out", challenge.to_str().unwrap()])
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "-o",
+            bundle.to_str().unwrap(),
+            "--challenge",
+            "main",
+            "--challenge-out",
+            challenge.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(bundle.exists() && challenge.exists());
 
     // verify against the sealed challenge
     let out = rigor()
-        .args(["verify", bundle.to_str().unwrap(), "--challenge", challenge.to_str().unwrap(), "--workers", "4"])
+        .args([
+            "verify",
+            bundle.to_str().unwrap(),
+            "--challenge",
+            challenge.to_str().unwrap(),
+            "--workers",
+            "4",
+        ])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "verify failed: {}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // seal + verify round trip through a fresh challenge file
     let ch2 = dir.join("sealed.rigorc");
     let out = rigor()
-        .args(["seal", bundle.to_str().unwrap(), "-o", ch2.to_str().unwrap()])
+        .args([
+            "seal",
+            bundle.to_str().unwrap(),
+            "-o",
+            ch2.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "seal failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "seal failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // corrupt one byte deep in the bundle: verdict INVALID, exit 1
     let mut bytes = fs::read(&bundle).unwrap();
@@ -59,7 +93,10 @@ fn build_verify_and_corruption_exit_codes() {
     bytes[mid] ^= 0xFF;
     let bad = dir.join("bad.rigorb");
     fs::write(&bad, &bytes).unwrap();
-    let out = rigor().args(["verify", bad.to_str().unwrap()]).output().unwrap();
+    let out = rigor()
+        .args(["verify", bad.to_str().unwrap()])
+        .output()
+        .unwrap();
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -75,17 +112,311 @@ fn build_verify_and_corruption_exit_codes() {
 }
 
 #[test]
+fn real_zero_example_builds_and_verifies() {
+    let dir = workdir("real-zero");
+    let bundle = dir.join("real_zero.rigorb");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/real_zero.rigor"
+    );
+    let out = rigor()
+        .args(["build", source, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn real_add_example_builds_and_verifies_independently() {
+    let dir = workdir("real-add");
+    let bundle = dir.join("real_add.rigorb");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/real_add.rigor"
+    );
+    let out = rigor()
+        .args(["build", source, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nat_order_library_builds_and_verifies_independently() {
+    let dir = workdir("nat-order");
+    let bundle = dir.join("nat_order.rigorb");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/nat_order.rigor");
+    let out = rigor()
+        .args(["build", source, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rat_order_library_builds_and_verifies_independently() {
+    let dir = workdir("rat-order");
+    let bundle = dir.join("rat_order.rigorb");
+    let rat = concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib/rat_order.rigor");
+    let out = rigor()
+        .args(["build", rat, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_resolution_handles_stdio_order_comments_and_checkout_paths() {
+    let dir = workdir("imports");
+    let bundle = dir.join("pipe.rigorb");
+    let mut child = rigor()
+        .args(["build", "-", "-o", bundle.to_str().unwrap()])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"module Demo.Pipe\n\ntheorem t : True := by\n  trivial\n")
+        .unwrap();
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "stdin build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fs::metadata(&bundle).unwrap().len() > 0);
+
+    let checkout = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let tri = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/rat_triangle.rigor"
+    );
+    let shadow = dir.join("rat_order.rigor");
+    fs::write(
+        &shadow,
+        "module Not.RatOrder\n\ntheorem wrong : True := by\n  trivial\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .args(["build", tri, "-o", dir.join("tri.rigorb").to_str().unwrap()])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "checkout import failed outside repo: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let commented = dir.join("ratcomment.rigor");
+    let mut src = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../stdlib/rat_order.rigor"
+    ))
+    .unwrap();
+    src = src.replace(
+        "import Rigor.NatOrder",
+        "import Rigor.NatOrder -- dependency",
+    );
+    fs::write(&commented, src).unwrap();
+    let out = rigor()
+        .args([
+            "build",
+            commented.to_str().unwrap(),
+            "-o",
+            dir.join("commented.rigorb").to_str().unwrap(),
+        ])
+        .current_dir(checkout)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "commented import failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let nested = dir.join("project/src");
+    fs::create_dir_all(nested.join("stdlib")).unwrap();
+    fs::create_dir_all(dir.join("project/stdlib")).unwrap();
+    fs::write(
+        nested.join("main.rigor"),
+        "module Demo.BrokenImport\nimport Rigor.NatOrder\n\ntheorem t : True := by\n  trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("stdlib/nat_order.rigor"),
+        "module Rigor.NatOrder\n\nthis is not valid Rigor syntax\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("project/stdlib/nat_order.rigor"),
+        "module Rigor.NatOrder\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .args([
+            "build",
+            nested.join("main.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("broken.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "broken nearest stdlib module was silently bypassed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn check_compiles_and_verifies_in_one_command() {
     let dir = workdir("check");
     let src = dir.join("demo.rigor");
     fs::write(&src, SRC).unwrap();
     let out = rigor()
-        .args(["check", src.to_str().unwrap(), "--workers", "2", "--challenge", "main"])
+        .args([
+            "check",
+            src.to_str().unwrap(),
+            "--workers",
+            "2",
+            "--challenge",
+            "main",
+        ])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "check failed: {}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "check failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("VERIFIED_MATCHED"), "unexpected receipt: {stdout}");
+    assert!(
+        stdout.contains("VERIFIED_MATCHED"),
+        "unexpected receipt: {stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -122,14 +453,29 @@ fn check_verifies_every_authored_challenge() {
         String::from_utf8_lossy(&out.stdout)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("missing_root"), "later challenge was not verified: {stdout}");
+    assert!(
+        stdout.contains("missing_root"),
+        "later challenge was not verified: {stdout}"
+    );
     let out = rigor()
-        .args(["explain", bundle.to_str().unwrap(), "--receipt", receipt.to_str().unwrap()])
+        .args([
+            "explain",
+            bundle.to_str().unwrap(),
+            "--receipt",
+            receipt.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "explain failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "explain failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let explained = String::from_utf8_lossy(&out.stdout);
-    assert!(explained.contains("verdict Invalid"), "explain hid the later challenge failure: {explained}");
+    assert!(
+        explained.contains("verdict Invalid"),
+        "explain hid the later challenge failure: {explained}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -155,7 +501,10 @@ fn check_ignores_module_headers_inside_comments() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("alpha_root") && stdout.contains("beta_root"), "missing roots: {stdout}");
+    assert!(
+        stdout.contains("alpha_root") && stdout.contains("beta_root"),
+        "missing roots: {stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -196,10 +545,21 @@ fn check_includes_multiple_unnamed_input_files() {
         .args(["check", a.to_str().unwrap(), b.to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "check failed: {}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "check failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("alpha_root"), "first unnamed input missing: {stdout}");
-    assert!(stdout.contains("beta_root"), "second unnamed input missing: {stdout}");
+    assert!(
+        stdout.contains("alpha_root"),
+        "first unnamed input missing: {stdout}"
+    );
+    assert!(
+        stdout.contains("beta_root"),
+        "second unnamed input missing: {stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -213,7 +573,10 @@ fn check_ignores_header_words_inside_multiline_strings() {
 def s : String := \"some text\nimport A to get started\nmodule A prose\"\ntheorem ok : 1 = 1 := by\n  trivial\n",
     )
     .unwrap();
-    let out = rigor().args(["check", a.to_str().unwrap()]).output().unwrap();
+    let out = rigor()
+        .args(["check", a.to_str().unwrap()])
+        .output()
+        .unwrap();
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -231,7 +594,11 @@ fn check_reads_multiple_import_declarations_on_one_line() {
     let b = dir.join("b.rigor");
     let c = dir.join("c.rigor");
     let d = dir.join("d.rigor");
-    fs::write(&a, "module A\nimport B import C, D\ntheorem ok : dval = 1 := by\n  trivial\n").unwrap();
+    fs::write(
+        &a,
+        "module A\nimport B import C, D\ntheorem ok : dval = 1 := by\n  trivial\n",
+    )
+    .unwrap();
     fs::write(&b, "module B\ndef bval : Nat := 1\n").unwrap();
     fs::write(&c, "module C\ndef cval : Nat := 1\n").unwrap();
     fs::write(&d, "module D\ndef dval : Nat := 1\n").unwrap();
@@ -290,15 +657,36 @@ fn machine_seal_retry_after_output_error() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.as_mut().unwrap().write_all(input.as_bytes()).unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "machine failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "machine failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 4, "unexpected responses: {stdout}");
-    assert!(lines[2].contains("\"ok\":false"), "first output path must fail: {}", lines[2]);
-    assert!(lines[2].contains("cannot write bundle"), "first seal response: {}", lines[2]);
-    assert!(lines[3].contains("\"ok\":true"), "corrected retry must reuse the admitted proof: {}", lines[3]);
+    assert!(
+        lines[2].contains("\"ok\":false"),
+        "first output path must fail: {}",
+        lines[2]
+    );
+    assert!(
+        lines[2].contains("cannot write bundle"),
+        "first seal response: {}",
+        lines[2]
+    );
+    assert!(
+        lines[3].contains("\"ok\":true"),
+        "corrected retry must reuse the admitted proof: {}",
+        lines[3]
+    );
     assert!(good.exists(), "corrected retry did not write the bundle");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -317,15 +705,48 @@ fn machine_jsonl_opens_suggests_proves_and_seals() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.as_mut().unwrap().write_all(input.as_bytes()).unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "machine failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "machine failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(lines.len(), 4, "one response per non-quit command: {stdout}");
-    assert!(lines[0].contains("\"ok\":true"), "open response: {}", lines[0]);
-    assert!(lines[0].contains("solve poly"), "open should include ranked suggestions: {}", lines[0]);
-    assert!(lines[2].contains("\"closed\":true"), "apply response: {}", lines[2]);
-    assert!(lines[3].contains("\"verdict\":\"VERIFIED_SELF_STATED\""), "seal response: {}", lines[3]);
-    assert!(lines[3].contains("\"verification_key\""), "seal response: {}", lines[3]);
+    assert_eq!(
+        lines.len(),
+        4,
+        "one response per non-quit command: {stdout}"
+    );
+    assert!(
+        lines[0].contains("\"ok\":true"),
+        "open response: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains("solve poly"),
+        "open should include ranked suggestions: {}",
+        lines[0]
+    );
+    assert!(
+        lines[2].contains("\"closed\":true"),
+        "apply response: {}",
+        lines[2]
+    );
+    assert!(
+        lines[3].contains("\"verdict\":\"VERIFIED_SELF_STATED\""),
+        "seal response: {}",
+        lines[3]
+    );
+    assert!(
+        lines[3].contains("\"verification_key\""),
+        "seal response: {}",
+        lines[3]
+    );
 }

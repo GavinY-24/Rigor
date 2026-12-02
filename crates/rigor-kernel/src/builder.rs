@@ -5,17 +5,18 @@
 use crate::expr::{BinderInfo, Expr, ExprArena, ExprId, Name, NameArena, NameId};
 use crate::level::Level;
 use rigor_spec::BigUint;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum NExpr {
     Var(String),
     Const(String, Vec<Level>),
     Sort(Level),
-    Pi(String, BinderInfo, Box<NExpr>, Box<NExpr>),
-    Lam(String, BinderInfo, Box<NExpr>, Box<NExpr>),
-    App(Box<NExpr>, Box<NExpr>),
-    Let(String, Box<NExpr>, Box<NExpr>, Box<NExpr>),
-    Proj(String, u32, Box<NExpr>),
+    Pi(String, BinderInfo, Rc<NExpr>, Rc<NExpr>),
+    Lam(String, BinderInfo, Rc<NExpr>, Rc<NExpr>),
+    App(Rc<NExpr>, Rc<NExpr>),
+    Let(String, Rc<NExpr>, Rc<NExpr>, Rc<NExpr>),
+    Proj(String, u32, Rc<NExpr>),
     LitNat(BigUint),
     LitStr(String),
 }
@@ -31,7 +32,7 @@ impl NExpr {
         NExpr::Const(s.to_string(), levels)
     }
     pub fn app(f: NExpr, a: NExpr) -> Self {
-        NExpr::App(Box::new(f), Box::new(a))
+        NExpr::App(Rc::new(f), Rc::new(a))
     }
     pub fn apps(f: NExpr, args: &[NExpr]) -> NExpr {
         let mut cur = f;
@@ -41,10 +42,10 @@ impl NExpr {
         cur
     }
     pub fn pi(name: &str, dom: NExpr, cod: NExpr) -> Self {
-        NExpr::Pi(name.to_string(), BinderInfo::Default, Box::new(dom), Box::new(cod))
+        NExpr::Pi(name.to_string(), BinderInfo::Default, Rc::new(dom), Rc::new(cod))
     }
     pub fn lam(name: &str, dom: NExpr, body: NExpr) -> Self {
-        NExpr::Lam(name.to_string(), BinderInfo::Default, Box::new(dom), Box::new(body))
+        NExpr::Lam(name.to_string(), BinderInfo::Default, Rc::new(dom), Rc::new(body))
     }
     pub fn sort(l: Level) -> Self {
         NExpr::Sort(l)
@@ -148,7 +149,7 @@ pub fn to_named(arena: &ExprArena, names: &NameArena, e: ExprId, scope: &mut Vec
             scope.push(binder.clone());
             let cn = to_named(arena, names, c, scope);
             scope.pop();
-            NExpr::Pi(binder, info, Box::new(dn), Box::new(cn))
+            NExpr::Pi(binder, info, Rc::new(dn), Rc::new(cn))
         }
         Expr::Lam(n, info, d, b) => {
             let dn = to_named(arena, names, d, scope);
@@ -156,7 +157,7 @@ pub fn to_named(arena: &ExprArena, names: &NameArena, e: ExprId, scope: &mut Vec
             scope.push(binder.clone());
             let bn = to_named(arena, names, b, scope);
             scope.pop();
-            NExpr::Lam(binder, info, Box::new(dn), Box::new(bn))
+            NExpr::Lam(binder, info, Rc::new(dn), Rc::new(bn))
         }
         Expr::App(f, a) => {
             let f2 = to_named(arena, names, f, scope);
@@ -170,11 +171,11 @@ pub fn to_named(arena: &ExprArena, names: &NameArena, e: ExprId, scope: &mut Vec
             scope.push(binder.clone());
             let bn = to_named(arena, names, b, scope);
             scope.pop();
-            NExpr::Let(binder, Box::new(tn), Box::new(vn), Box::new(bn))
+            NExpr::Let(binder, Rc::new(tn), Rc::new(vn), Rc::new(bn))
         }
         Expr::Proj(s, i, t) => {
             let tn = to_named(arena, names, t, scope);
-            NExpr::Proj(names.display(s), i, Box::new(tn))
+            NExpr::Proj(names.display(s), i, Rc::new(tn))
         }
         Expr::LitNat(n) => NExpr::LitNat(n),
         Expr::LitStr(s) => NExpr::LitStr(s),

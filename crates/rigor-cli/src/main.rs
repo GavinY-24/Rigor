@@ -8,10 +8,12 @@
 mod json;
 mod machine;
 
-use rigor_bridges::{diff_bundles, explain, export_bundle_exchange, import_exchange, render_diff, ExplainOpts};
+use rigor_bridges::{
+    diff_bundles, explain, export_bundle_exchange, import_exchange, render_diff, ExplainOpts,
+};
 use rigor_codec::{decode_bundle, decode_challenge, encode_bundle, encode_challenge, Challenge};
-use rigor_spec::DecoderLimits;
 use rigor_runtime::{verify_bundle, Receipt, VerifyCache, VerifyOptions};
+use rigor_spec::DecoderLimits;
 use rigor_spec::{Policy, VerifyVerdict};
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -25,7 +27,9 @@ fn err_exit(msg: impl std::fmt::Display) -> ExitCode {
 fn read_file(path: &str) -> Result<Vec<u8>, String> {
     if path == "-" {
         let mut buf = Vec::new();
-        std::io::stdin().read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        std::io::stdin()
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
         Ok(buf)
     } else {
         std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))
@@ -39,10 +43,14 @@ fn read_text(path: &str) -> Result<String, String> {
 
 fn write_out(path: Option<&str>, bytes: &[u8]) -> Result<(), String> {
     match path {
-        Some(p) if p != "-" => std::fs::write(p, bytes).map_err(|e| format!("cannot write {p}: {e}")),
+        Some(p) if p != "-" => {
+            std::fs::write(p, bytes).map_err(|e| format!("cannot write {p}: {e}"))
+        }
         _ => {
             use std::io::Write as _;
-            std::io::stdout().write_all(bytes).map_err(|e| e.to_string())
+            std::io::stdout()
+                .write_all(bytes)
+                .map_err(|e| e.to_string())
         }
     }
 }
@@ -54,7 +62,11 @@ struct Args {
 }
 
 fn parse_args(rest: &[String]) -> Args {
-    let mut a = Args { positional: Vec::new(), flags: Default::default(), switches: Default::default() };
+    let mut a = Args {
+        positional: Vec::new(),
+        flags: Default::default(),
+        switches: Default::default(),
+    };
     let mut i = 0;
     while i < rest.len() {
         let s = &rest[i];
@@ -91,32 +103,57 @@ fn policy_of(args: &Args) -> Result<Policy, String> {
     }
 }
 
+fn parsed_decls(src: &str) -> Vec<rigor_front::SDecl> {
+    rigor_front::parse_source(src).unwrap_or_default()
+}
+
+fn module_header_of(src: &str) -> Option<String> {
+    for line in src.lines() {
+        let code = line
+            .split_once("--")
+            .map(|(code, _)| code)
+            .unwrap_or(line)
+            .trim();
+        if code.is_empty() {
+            continue;
+        }
+        return code.strip_prefix("module ").and_then(|rest| {
+            let name = rest.split_whitespace().next()?.trim();
+            (!name.is_empty()).then(|| name.to_string())
+        });
+    }
+    None
+}
+
+fn module_of(src: &str) -> String {
+    let parsed = parsed_decls(src)
+        .iter()
+        .find_map(|d| match d {
+            rigor_front::SDecl::Module { name } => Some(name.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    if parsed.is_empty() {
+        module_header_of(src).unwrap_or_default()
+    } else {
+        parsed
+    }
+}
+
+fn module_imports(src: &str) -> Vec<String> {
+    parsed_decls(src)
+        .iter()
+        .flat_map(|d| match d {
+            rigor_front::SDecl::Import { modules } => modules.clone(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 /// Order module sources so that imports come before importers, then
 /// concatenate into one compilation unit (declaration names are global).
 /// Files are visited in CLI order; the sort is stable.
 fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
-    fn parsed_decls(src: &str) -> Vec<rigor_front::SDecl> {
-        rigor_front::parse_source(src).unwrap_or_default()
-    }
-    fn module_of(src: &str) -> String {
-        parsed_decls(src)
-            .iter()
-            .find_map(|d| match d {
-                rigor_front::SDecl::Module { name } => Some(name.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    }
-    fn imports_of(src: &str) -> Vec<String> {
-        parsed_decls(src)
-            .iter()
-            .flat_map(|d| match d {
-                rigor_front::SDecl::Import { modules } => modules.clone(),
-                _ => Vec::new(),
-            })
-            .collect()
-    }
-
     #[derive(Clone, PartialEq, Eq, Hash)]
     enum SourceKey {
         Named(String),
@@ -168,7 +205,7 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
             return Ok(()); // import of a module not among the inputs: ignore
         };
         stack.push(key.clone());
-        for dep in imports_of(src) {
+        for dep in module_imports(src) {
             if let Some(dep_key) = named.get(&dep) {
                 visit(dep_key, by_key, named, done, stack, ordered)?;
             }
@@ -179,25 +216,122 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
         Ok(())
     }
     for key in &keys {
-        visit(key, &by_key, &named, &mut done, &mut Vec::new(), &mut ordered)?;
+        visit(
+            key,
+            &by_key,
+            &named,
+            &mut done,
+            &mut Vec::new(),
+            &mut ordered,
+        )?;
     }
     Ok(ordered.join("\n"))
 }
 
-fn compile_inputs(files: &[String], policy_name: &str) -> Result<rigor_front::CompiledModule, String> {
-    let mut sources = Vec::new();
-    for f in files {
-        sources.push((f.clone(), read_text(f)?));
+fn snake_component(s: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if ch.is_ascii_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_lowercase());
     }
+    out
+}
+
+fn module_file_matches(path: &std::path::Path, module: &str) -> bool {
+    std::fs::read_to_string(path)
+        .map(|src| module_of(&src) == module)
+        .unwrap_or(false)
+}
+
+fn find_stdlib_module(module: &str, importer: &str) -> Option<std::path::PathBuf> {
+    let leaf = module.rsplit('.').next().unwrap_or(module);
+    let file = format!("{}.rigor", snake_component(leaf));
+    let mut roots = Vec::new();
+    if importer != "-" {
+        let ipath = std::path::Path::new(importer);
+        if let Some(parent) = ipath.parent() {
+            roots.extend(parent.ancestors().map(|p| p.to_path_buf()));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.extend(cwd.ancestors().map(|p| p.to_path_buf()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for base in roots {
+        for candidate in [base.join("stdlib").join(&file), base.join(&file)] {
+            if seen.insert(candidate.clone())
+                && candidate.is_file()
+                && module_file_matches(&candidate, module)
+            {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut queue: std::collections::VecDeque<(String, String, bool)> = Default::default();
+    let mut supplied_modules: std::collections::HashSet<String> = Default::default();
+    for f in paths {
+        let src = read_text(f)?;
+        let name = module_of(&src);
+        if !name.is_empty() {
+            supplied_modules.insert(name);
+        }
+        queue.push_back((f.clone(), src, true));
+    }
+
+    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut loaded_modules: std::collections::HashSet<String> = Default::default();
+    while let Some((f, src, explicit)) = queue.pop_front() {
+        let name = module_of(&src);
+        if !name.is_empty() && loaded_modules.contains(&name) && !explicit {
+            continue;
+        }
+        if !name.is_empty() {
+            loaded_modules.insert(name.clone());
+        }
+        for dep in module_imports(&src) {
+            if loaded_modules.contains(&dep) || supplied_modules.contains(&dep) {
+                continue;
+            }
+            if let Some(path) = find_stdlib_module(&dep, &f) {
+                let dep_path = path.to_string_lossy().into_owned();
+                let dep_src = read_text(&dep_path)?;
+                supplied_modules.insert(dep.clone());
+                queue.push_back((dep_path, dep_src, false));
+            } else {
+                return Err(format!("import '{dep}' in {f} was not provided and no matching stdlib module was found"));
+            }
+        }
+        sources.push((f, src));
+    }
+    Ok(sources)
+}
+
+fn compile_inputs(
+    files: &[String],
+    policy_name: &str,
+) -> Result<rigor_front::CompiledModule, String> {
+    let sources = load_sources_with_imports(files)?;
     let combined = order_sources(&sources)?;
     rigor_front::compile_with(&combined, policy_name)
 }
 
 fn cmd_build(args: &Args) -> ExitCode {
     if args.positional.is_empty() {
-        return err_exit("usage: rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P]");
+        return err_exit(
+            "usage: rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P]",
+        );
     }
-    let policy_name = args.flags.get("policy").cloned().unwrap_or_else(|| "constructive".into());
+    let policy_name = args
+        .flags
+        .get("policy")
+        .cloned()
+        .unwrap_or_else(|| "constructive".into());
     match compile_inputs(&args.positional, &policy_name) {
         Ok(m) => {
             if let Some(out) = args.flags.get("o") {
@@ -212,7 +346,10 @@ fn cmd_build(args: &Args) -> ExitCode {
                     m.ticket_count
                 );
             } else {
-                println!("{}", rigor_spec::sha256::to_hex(&rigor_spec::sha256::sha256(&m.bundle_bytes)));
+                println!(
+                    "{}",
+                    rigor_spec::sha256::to_hex(&rigor_spec::sha256::sha256(&m.bundle_bytes))
+                );
                 for (name, sid) in &m.statement_ids {
                     if m.roots.contains(name) {
                         println!("{name} {sid}");
@@ -221,7 +358,11 @@ fn cmd_build(args: &Args) -> ExitCode {
             }
             if let Some(ch_name) = args.flags.get("challenge") {
                 let ch = Challenge::from_bundle(ch_name, &m.bundle, &m.roots, &policy_name);
-                let out = args.flags.get("challenge-out").cloned().unwrap_or_else(|| format!("{ch_name}.rigorc"));
+                let out = args
+                    .flags
+                    .get("challenge-out")
+                    .cloned()
+                    .unwrap_or_else(|| format!("{ch_name}.rigorc"));
                 match write_out(Some(&out), &encode_challenge(&ch)) {
                     Ok(()) => eprintln!("challenge {ch_name} -> {out}"),
                     Err(e) => return err_exit(e),
@@ -247,10 +388,16 @@ fn receipts_exit(receipts: &[Receipt]) -> ExitCode {
     if receipts.iter().any(|r| r.verdict == VerifyVerdict::Invalid) {
         return ExitCode::from(1);
     }
-    if receipts.iter().any(|r| r.verdict == VerifyVerdict::Unsupported) {
+    if receipts
+        .iter()
+        .any(|r| r.verdict == VerifyVerdict::Unsupported)
+    {
         return ExitCode::from(2);
     }
-    if receipts.iter().any(|r| r.verdict == VerifyVerdict::UnknownResource) {
+    if receipts
+        .iter()
+        .any(|r| r.verdict == VerifyVerdict::UnknownResource)
+    {
         return ExitCode::from(3);
     }
     if receipts.iter().all(|r| r.verdict.is_verified()) {
@@ -271,7 +418,11 @@ fn cmd_check(args: &Args) -> ExitCode {
         Ok(p) => p,
         Err(e) => return err_exit(e),
     };
-    let policy_name = args.flags.get("policy").cloned().unwrap_or_else(|| "constructive".into());
+    let policy_name = args
+        .flags
+        .get("policy")
+        .cloned()
+        .unwrap_or_else(|| "constructive".into());
     let m = match compile_inputs(&args.positional, &policy_name) {
         Ok(m) => m,
         Err(e) => return err_exit(e),
@@ -282,7 +433,12 @@ fn cmd_check(args: &Args) -> ExitCode {
         }
     }
     let challenges: Vec<Option<Challenge>> = match args.flags.get("challenge") {
-        Some(name) => vec![Some(Challenge::from_bundle(name, &m.bundle, &m.roots, &policy_name))],
+        Some(name) => vec![Some(Challenge::from_bundle(
+            name,
+            &m.bundle,
+            &m.roots,
+            &policy_name,
+        ))],
         None if m.challenges.is_empty() => vec![None],
         None => m.challenges.iter().cloned().map(Some).collect(),
     };
@@ -308,7 +464,14 @@ fn cmd_check(args: &Args) -> ExitCode {
     let output = if receipts.len() == 1 {
         receipts[0].to_json()
     } else {
-        format!("[\n{}\n]", receipts.iter().map(|r| r.to_json()).collect::<Vec<_>>().join(",\n"))
+        format!(
+            "[\n{}\n]",
+            receipts
+                .iter()
+                .map(|r| r.to_json())
+                .collect::<Vec<_>>()
+                .join(",\n")
+        )
     };
     println!("{output}");
     if let Some(out) = args.flags.get("receipt") {
@@ -321,7 +484,9 @@ fn cmd_check(args: &Args) -> ExitCode {
 
 fn cmd_seal(args: &Args) -> ExitCode {
     if args.positional.len() != 1 {
-        return err_exit("usage: rigor seal <in.rigorb> [--name NAME] [--policy P] [-o out.rigorc]");
+        return err_exit(
+            "usage: rigor seal <in.rigorb> [--name NAME] [--policy P] [-o out.rigorc]",
+        );
     }
     let bytes = match read_file(&args.positional[0]) {
         Ok(b) => b,
@@ -331,14 +496,29 @@ fn cmd_seal(args: &Args) -> ExitCode {
         Ok(b) => b,
         Err(e) => return err_exit(format!("cannot decode bundle: {e}")),
     };
-    let roots: Vec<String> = bundle.roots.iter().map(|r| bundle.name_string(*r)).collect();
+    let roots: Vec<String> = bundle
+        .roots
+        .iter()
+        .map(|r| bundle.name_string(*r))
+        .collect();
     if roots.is_empty() {
         return err_exit("bundle has no roots to seal");
     }
-    let name = args.flags.get("name").cloned().unwrap_or_else(|| "main".into());
-    let policy = args.flags.get("policy").cloned().unwrap_or_else(|| "constructive".into());
+    let name = args
+        .flags
+        .get("name")
+        .cloned()
+        .unwrap_or_else(|| "main".into());
+    let policy = args
+        .flags
+        .get("policy")
+        .cloned()
+        .unwrap_or_else(|| "constructive".into());
     let ch = Challenge::from_bundle(&name, &bundle, &roots, &policy);
-    match write_out(args.flags.get("o").map(|s| s.as_str()), &encode_challenge(&ch)) {
+    match write_out(
+        args.flags.get("o").map(|s| s.as_str()),
+        &encode_challenge(&ch),
+    ) {
         Ok(()) => {
             eprintln!("sealed challenge '{name}' covering {} root(s)", roots.len());
             ExitCode::SUCCESS
@@ -404,7 +584,13 @@ fn verdict_from_str(s: &str) -> VerifyVerdict {
 
 fn receipt_from_json_value(value: &json::Json) -> Option<Receipt> {
     let verdict = verdict_from_str(value.get("verdict")?.as_str()?);
-    let string_field = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let string_field = |key: &str| {
+        value
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
     let u64_field = |key: &str| match value.get(key) {
         Some(json::Json::Number(n)) => n.parse().unwrap_or(0),
         _ => 0,
@@ -416,7 +602,10 @@ fn receipt_from_json_value(value: &json::Json) -> Option<Receipt> {
         checker_build: string_field("checker_build"),
         policy: string_field("policy"),
         verification_key: string_field("verification_key"),
-        challenge_id: value.get("challenge_id").and_then(|v| v.as_str()).map(str::to_string),
+        challenge_id: value
+            .get("challenge_id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
         covered_dependencies: Vec::new(),
         kernel_steps: u64_field("kernel_steps"),
         wall_ms: u64_field("wall_ms"),
@@ -436,7 +625,10 @@ fn receipt_report_from_json(text: &str) -> Option<Receipt> {
             if items.is_empty() {
                 return None;
             }
-            items.iter().map(receipt_from_json_value).collect::<Option<Vec<_>>>()?
+            items
+                .iter()
+                .map(receipt_from_json_value)
+                .collect::<Option<Vec<_>>>()?
         }
         _ => return None,
     };
@@ -495,7 +687,8 @@ fn cmd_import(args: &Args) -> ExitCode {
     };
     match import_exchange(&src, args.switches.contains("pin-override")) {
         Ok(imported) => {
-            let bundle = rigor_codec::encode_kernel(&imported.kernel, &imported.roots, &[], &[], None);
+            let bundle =
+                rigor_codec::encode_kernel(&imported.kernel, &imported.roots, &[], &[], None);
             let bytes = encode_bundle(&bundle);
             if let Some(out) = args.flags.get("o") {
                 if let Err(e) = write_out(Some(out), &bytes) {
@@ -518,7 +711,9 @@ fn cmd_import(args: &Args) -> ExitCode {
 
 fn cmd_export(args: &Args) -> ExitCode {
     if args.positional.len() != 1 {
-        return err_exit("usage: rigor export <bundle.rigorb> [-o out.rigx] [--challenge c.rigorc]");
+        return err_exit(
+            "usage: rigor export <bundle.rigorb> [-o out.rigx] [--challenge c.rigorc]",
+        );
     }
     let bytes = match read_file(&args.positional[0]) {
         Ok(b) => b,
@@ -539,7 +734,16 @@ fn cmd_export(args: &Args) -> ExitCode {
         };
         match decode_challenge(&cb) {
             Ok(ch) => {
-                eprintln!("challenge '{}' (id {}) covers: {}", ch.name, ch.challenge_id().to_hex(), ch.roots.iter().map(|r| r.name.clone()).collect::<Vec<_>>().join(", "));
+                eprintln!(
+                    "challenge '{}' (id {}) covers: {}",
+                    ch.name,
+                    ch.challenge_id().to_hex(),
+                    ch.roots
+                        .iter()
+                        .map(|r| r.name.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
             }
             Err(e) => return err_exit(format!("cannot decode challenge: {e}")),
         }

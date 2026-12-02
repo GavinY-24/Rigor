@@ -92,6 +92,18 @@ theorem pow_ex : Nat.pow 2 10 = 1024 := by
   trivial
 theorem mixed_ex : Nat.pow 3 3 + Nat.mod 10 3 = 28 := by
   trivial
+theorem nested_literal_ex : (100000 + 1) + 1 = 100002 := by
+  trivial
+theorem lazy_zero_mul_ex (given f : Nat -> Nat) : 0 * (f (f (f 0))) = 0 := by
+  trivial
+theorem let_closed_literal_ex : (let n := (100001) in n) + 1 = 100002 := by
+  trivial
+theorem zero_le_ex (given n : Nat) : Nat.le 0 n := by
+  exact Nat.zero_le n
+theorem le_total_ex (given a b : Nat) : Or (Nat.le a b) (Nat.le b a) := by
+  exact Nat.le_total a b
+theorem square_le_add_squares_ex (given a b : Nat) (assuming h : Nat.le a b) : Nat.le ((2 * a) * b) ((a * a) + (b * b)) := by
+  exact Nat.square_le_add_squares_of_le a b h
 "#;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -126,6 +138,27 @@ fn corpus_family(name: &str, src: &str) {
         "[{name}] python checker must agree (VERIFIED), got exit {code}:\n{stdout}"
     );
     assert!(stdout.contains("VERIFIED"), "[{name}] python output:\n{stdout}");
+}
+
+#[test]
+fn corpus_nonarith_lazy_differential() {
+    let mut lines = vec![
+        "module NonarithLazy".to_string(),
+        "def firstNat (given a b : Nat) : Nat := a".to_string(),
+        "def bigNat : Nat := 100000 + 1".to_string(),
+        "def d0 : Nat := firstNat bigNat bigNat".to_string(),
+    ];
+    for i in 1..=20 {
+        lines.push(format!("def d{i} : Nat := firstNat d{} d{}", i - 1, i - 1));
+    }
+    lines.push("theorem lazy_nonarith : d20 = bigNat := by
+  trivial".to_string());
+    lines.push("theorem lazy_zero_computed : (0 + 0) * d20 = 0 := by
+  trivial".to_string());
+    lines.push("theorem lazy_power_zero : Nat.pow d20 0 = 1 := by
+  trivial".to_string());
+    corpus_family("nonarith_lazy", &lines.join("
+"));
 }
 
 #[test]

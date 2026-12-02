@@ -65,7 +65,8 @@ a JSON array of receipts and the exit code is the worst result. Use `build`
 when the bundle or challenge file itself is the desired artifact.
 
 Surface files name their dependencies with `import`. `rigor build` and
-`rigor check` order them and compile them as one unit, because declaration
+`rigor check` resolve missing `Rigor.*` imports from `stdlib/`, order
+dependencies before importers, and compile them as one unit because declaration
 names are global.
 
 ## Agent-first proving
@@ -111,6 +112,8 @@ A dependency-free Python client is available at `agent/rigor_machine.py`;
 `examples/agent_zero_add.py` demonstrates open → suggested tactic → verified
 seal end to end. `examples/zero_add.rigor` is the corresponding batch example.
 
+
+
 ## What the kernel checks
 
 Dependent type theory with `Prop = Sort 0` and `Type u = Sort (succ u)`.
@@ -128,6 +131,41 @@ signature is never trusted. `Quot`, `Quot.mk`, `Quot.lift`, and `Quot.ind`
 are the quotient package; `Quot.sound` is an axiom, so the constructive
 policy rejects any root that reaches it and the classical policy accepts
 it and reports the assumption.
+
+## Analysis foundation
+
+The bootstrap library now contains the first checked step toward real and
+complex analysis. `Real` is a bundled Cauchy sequence of rational
+representatives together with proofs that every denominator is positive and
+that the sequence is Cauchy; `Real.eq` is eventual closeness of
+representatives. The library proves the Cauchy/validity obligations for the
+zero and one constant sequences and proves `Real.eq Real.zero Real.zero`.
+`Complex` is an ordered pair of reals, with checked `Complex.zero` and
+`Complex.i` constants.
+
+The source standard library now includes independently replayed ordered
+arithmetic: natural truncated subtraction and distance laws, integer
+absolute-value triangle/scaling laws, monotone scaling of integer order, and
+the rational triangle inequality (`stdlib/rat_order.rigor`). Addition,
+multiplication, limits, and completeness still need their Cauchy-sequence
+correctness proofs.
+
+Rational arithmetic now uses a raw pair-of-naturals integer representation
+(`Z`) chosen for automation rather than sign-case proof scripts. The
+proof-producing `solve z` and `solve rat` tactics handle open integer/rational
+semiring identities
+over `+`, `-`, and `*` stated with `Rat.eqv`, including inversion/division
+by nonzero closed rational terms; unlike an oracle, it returns a
+kernel-checkable proof term whose arithmetic obligations are discharged by the
+existing commutative-semiring normalizer.
+
+## Lightweightness snapshot
+
+On this checkout the stripped release `rigor` binary is about 3.0 MiB.
+Building `stdlib/rat_order.rigor` (including its natural-number dependency,
+181 kernel declarations and 39 proof tickets) takes about 0.26s, and
+independent Python replay verification takes about 0.12s on the session VM.
+
 
 ## Conformance
 

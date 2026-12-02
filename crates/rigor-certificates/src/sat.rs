@@ -7,6 +7,7 @@
 
 use rigor_kernel::NExpr;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Formula {
@@ -168,20 +169,20 @@ fn subst_var(e: &NExpr, name: &str, repl: &NExpr) -> NExpr {
         NExpr::Pi(n, i, d, c) => {
             let d2 = subst_var(d, name, repl);
             if n == name {
-                NExpr::Pi(n.clone(), *i, Box::new(d2), c.clone())
+                NExpr::Pi(n.clone(), *i, Rc::new(d2), c.clone())
             } else {
-                NExpr::Pi(n.clone(), *i, Box::new(d2), Box::new(subst_var(c, name, repl)))
+                NExpr::Pi(n.clone(), *i, Rc::new(d2), Rc::new(subst_var(c, name, repl)))
             }
         }
         NExpr::Lam(n, i, d, c) => {
             let d2 = subst_var(d, name, repl);
             if n == name {
-                NExpr::Lam(n.clone(), *i, Box::new(d2), c.clone())
+                NExpr::Lam(n.clone(), *i, Rc::new(d2), c.clone())
             } else {
-                NExpr::Lam(n.clone(), *i, Box::new(d2), Box::new(subst_var(c, name, repl)))
+                NExpr::Lam(n.clone(), *i, Rc::new(d2), Rc::new(subst_var(c, name, repl)))
             }
         }
-        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Box::new(subst_var(x, name, repl))),
+        NExpr::Proj(s, i, x) => NExpr::Proj(s.clone(), *i, Rc::new(subst_var(x, name, repl))),
         _ => e.clone(),
     }
 }

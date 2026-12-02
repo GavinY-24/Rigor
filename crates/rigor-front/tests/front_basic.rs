@@ -5,12 +5,22 @@ use rigor_spec::{Policy, VerifyVerdict};
 
 fn verify_ok(src: &str) -> rigor_front::CompiledModule {
     let m = compile(src).unwrap_or_else(|e| panic!("compile failed: {e}"));
-    let receipt = verify_bundle(&m.bundle_bytes, None, &Policy::constructive(), &VerifyOptions::default(), None);
+    let receipt = verify_bundle(
+        &m.bundle_bytes,
+        None,
+        &Policy::constructive(),
+        &VerifyOptions::default(),
+        None,
+    );
     assert!(
         receipt.verdict.is_verified(),
         "expected verified, got {:?}: {:?}",
         receipt.verdict,
-        receipt.roots.iter().map(|r| &r.diagnostic).collect::<Vec<_>>()
+        receipt
+            .roots
+            .iter()
+            .map(|r| &r.diagnostic)
+            .collect::<Vec<_>>()
     );
     m
 }
@@ -26,6 +36,21 @@ theorem add_comm2 (given a b : Nat) : a + b = b + a := by
   solve poly
 theorem square_id (given x : Nat) : (x + 1) * (x + 1) = x * x + (x + x) + 1 := by
   solve poly
+"#,
+    );
+}
+
+#[test]
+fn solve_rational_ring() {
+    verify_ok(
+        r#"
+module Demo
+theorem rat_add_comm (given x y : Rat) : Rat.eqv (x + y) (y + x) := by
+  solve rat
+theorem rat_half_lt_one : Rat.lt ((Rat.ofNat 1) / (Rat.ofNat 2)) (Rat.ofNat 1) := by
+  solve rat
+theorem z_distrib (given x y z : Z) : Z.eqv (x * (y + z)) ((x * y) + (x * z)) := by
+  solve z
 "#,
     );
 }
@@ -97,9 +122,15 @@ theorem div_bad (given n : Nat) : n / n = n / n := by
   trivial
 "#,
     );
-    assert!(bad.is_err(), "expected unresolved denominator obligation, got Ok");
+    assert!(
+        bad.is_err(),
+        "expected unresolved denominator obligation, got Ok"
+    );
     let msg = bad.err().unwrap();
-    assert!(msg.contains("denominator_nonzero"), "unexpected error: {msg}");
+    assert!(
+        msg.contains("denominator_nonzero"),
+        "unexpected error: {msg}"
+    );
     // Discharging the obligation from a hypothesis works.
     verify_ok(
         r#"
@@ -148,7 +179,12 @@ challenge main := double_zero
         &VerifyOptions::default(),
         None,
     );
-    assert_eq!(receipt.verdict, VerifyVerdict::VerifiedMatched, "roots: {:?}", receipt.roots);
+    assert_eq!(
+        receipt.verdict,
+        VerifyVerdict::VerifiedMatched,
+        "roots: {:?}",
+        receipt.roots
+    );
 }
 
 #[test]
@@ -190,18 +226,364 @@ theorem zero_add (given n : Nat) : 0 + n = n := by
     assert!(r.ok);
     assert_eq!(r.goals.len(), 1);
     let id1 = r.state_id.clone();
-    let r = machine.execute(Command::Apply { tactic: "induction n".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "induction n".into(),
+    });
     assert!(r.ok, "induction failed: {}", r.message);
     assert_ne!(id1, r.state_id, "state ids must be immutable snapshots");
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial zero failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial succ failed: {}", r.message);
     let r = machine.execute(Command::Seal);
     assert!(r.ok, "seal failed: {}", r.message);
     let sealed = r.sealed.expect("sealed bundle");
-    let receipt = verify_bundle(&sealed.bundle_bytes, None, &Policy::constructive(), &VerifyOptions::default(), None);
-    assert!(receipt.verdict.is_verified(), "sealed bundle must verify: {:?}", receipt.roots);
+    let receipt = verify_bundle(
+        &sealed.bundle_bytes,
+        None,
+        &Policy::constructive(),
+        &VerifyOptions::default(),
+        None,
+    );
+    assert!(
+        receipt.verdict.is_verified(),
+        "sealed bundle must verify: {:?}",
+        receipt.roots
+    );
+}
+
+#[test]
+fn rational_solver_edge_regressions() {
+    verify_ok(
+        r#"
+module Demo
+def half : Rat := (Rat.ofNat 1) / (Rat.ofNat 2)
+theorem wide_order : Rat.lt Rat.zero (Rat.ofNat 100000) := by
+  solve rat
+theorem inv_unreduced : Rat.eqv (Rat.inv (Rat.mk (Z.ofNat 2) 4)) (Rat.ofNat 2) := by
+  solve rat
+theorem inv_unreduced_order : Rat.lt (Rat.inv (Rat.mk (Z.ofNat 2) 4)) (Rat.ofNat 3) := by
+  solve rat
+theorem succ_same (given n : Nat) : Rat.eqv (Rat.ofNat (Nat.succ n)) (Rat.ofNat (Nat.succ n)) := by
+  solve rat
+theorem named_closed : Rat.lt half (Rat.ofNat 1) := by
+  solve rat
+theorem named_eq : Rat.eqv (half + half) (Rat.ofNat 1) := by
+  solve rat
+theorem open_le_add_one (given x : Rat) : Rat.le x (x + Rat.one) := by
+  solve rat
+theorem opaque_abs_div_add_zero (given x y : Rat) : Rat.eqv (Rat.abs (Rat.div x y) + Rat.zero) (Rat.abs (Rat.div x y)) := by
+  solve rat
+theorem square_nonneg (given x : Rat) : Rat.le Rat.zero (x * x) := by
+  solve rat
+theorem noncanonical_zero_square_nonneg (given x : Rat) : Rat.le ((Rat.ofNat 0) / (Rat.ofNat 2)) (x * x) := by
+  solve rat
+theorem neg_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.neg x) * (Rat.neg x)) := by
+  solve rat
+theorem sum_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x + y) * (x + y)) := by
+  solve rat
+theorem sub_square_nonneg (given x y : Rat) : Rat.le Rat.zero ((x - y) * (x - y)) := by
+  solve rat
+theorem abs_square_nonneg (given x : Rat) : Rat.le Rat.zero ((Rat.abs x) * (Rat.abs x)) := by
+  solve rat
+theorem nat_add_cancel_right_ex (given a b c : Nat) (assuming h : (a + c) = (b + c)) : a = b := by
+  exact Nat.add_cancel_right a b c h
+theorem nat_add_le_cancel_right_ex (given a b c : Nat) (assuming h : Nat.le (a + c) (b + c)) : Nat.le a b := by
+  exact Nat.add_le_cancel_right a b c h
+theorem z_abs_neg (given x : Z) : Z.abs (Z.neg x) = Z.abs x := by
+  exact Z.abs_neg x
+theorem rat_abs_neg (given x : Rat) : Rat.eqv (Rat.abs (Rat.neg x)) (Rat.abs x) := by
+  exact Rat.abs_neg x
+theorem symbolic_div_is_mul_inv (given x y : Rat) : Rat.eqv (Rat.div x y) (x * Rat.inv y) := by
+  solve rat
+theorem shadowed_order_binder (given __nle_m : Nat) : Rat.le (Rat.ofNat __nle_m) (Rat.ofNat (__nle_m + 1)) := by
+  solve rat
+theorem div_nonzero_setoid (given x : Rat) (assuming h : (Rat.eqv x Rat.zero) -> False) : Rat.eqv ((Rat.ofNat 1) / x) ((Rat.ofNat 1) / x) := by
+  case denominator_nonzero
+    exact h
+  case denominator_nonzero
+    exact h
+  case main
+    solve rat
+"#,
+    );
+}
+
+#[test]
+fn shared_definitions_and_cross_product_bounds() {
+    let mut lines = vec!["module Demo".to_string(), "def a0 : Nat := 1".to_string()];
+    for i in 1..=24 {
+        lines.push(format!("def a{i} : Nat := a{} + a{}", i - 1, i - 1));
+    }
+    lines.push(
+        "theorem shared_same : Rat.eqv (Rat.ofNat a24) (Rat.ofNat a24) := by
+  solve rat"
+            .to_string(),
+    );
+    verify_ok(&lines.join(
+        "
+",
+    ));
+
+    let mut factor = "x".to_string();
+    for _ in 1..15 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem cross_too_large (given x : Z) : Rat.eqv (Rat.mk {factor} 1) Rat.one := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized rational cross product unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("cross-product expansion is too large"),
+        "unexpected error: {err}"
+    );
+
+    let mut factor = "x".to_string();
+    for _ in 1..25 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem abs_oversized (given x : Z) : Rat.eqv (Rat.abs (Rat.mk {factor} 1) + Rat.zero) (Rat.abs (Rat.mk {factor} 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized absolute-value expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
+
+    let src = format!(
+        "module Demo
+theorem inv_oversized (given x : Z) : Rat.eqv (Rat.inv (Rat.mk {factor} 1) + Rat.zero) (Rat.inv (Rat.mk {factor} 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized reciprocal expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn symbolic_order_normal_form_is_bounded() {
+    let binders = (0..24)
+        .map(|i| format!("(given x{i} : Nat)"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut factor = "(x0 + x1)".to_string();
+    for i in (2..24).step_by(2) {
+        factor = format!("({factor} * (x{i} + x{}))", i + 1);
+    }
+    let src = format!(
+        "module Demo
+theorem normal_form_blowup {binders} : Rat.le (Rat.ofNat {factor}) (Rat.ofNat ({factor} + 1)) := by
+  solve rat
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("exponential polynomial normal form unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("polynomial normal form exceeds expansion limit"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn integer_product_chain_scaling() {
+    let mut factor = "x".to_string();
+    for _ in 1..24 {
+        factor = format!("({factor} * x)");
+    }
+    let src = format!(
+        "module Demo
+theorem pow_same (given x : Z) : Z.eqv {factor} {factor} := by
+  solve z
+"
+    );
+    verify_ok(&src);
+
+    let mut right = "x".to_string();
+    for _ in 1..24 {
+        right = format!("(x * {right})");
+    }
+    let src = format!(
+        "module Demo
+theorem pow_reassociated (given x : Z) : Z.eqv {factor} {right} := by
+  solve z
+"
+    );
+    let err = match compile(&src) {
+        Ok(_) => panic!("oversized raw expansion unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("raw product expansion is too large"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn in_can_be_used_as_an_argument_outside_let() {
+    verify_ok(
+        r#"
+module Demo
+def id_nat (given x : Nat) : Nat := x
+def use_in (given f : Nat -> Nat) (given in : Nat) : Nat := f in
+theorem use_in_ex : use_in id_nat 3 = 3 := by
+  trivial
+"#,
+    );
+}
+
+#[test]
+fn concrete_universe_levels_enable_large_elimination() {
+    verify_ok(
+        r#"
+module Demo
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+theorem zero_case : nat_is_zero 0 := by
+  exact True.intro
+"#,
+    );
+}
+
+#[test]
+fn universe_inference_covers_full_application_spine() {
+    verify_ok(
+        r#"
+module Demo
+def pairtype : Type := Prod Nat Nat
+theorem tt : True := by
+  trivial
+"#,
+    );
+}
+
+#[test]
+fn explicit_zero_universe_is_not_overwritten() {
+    let err = match compile(
+        r#"
+module Demo
+def bad : Prop := Eq.{0} Nat Nat Nat
+"#,
+    ) {
+        Ok(_) => panic!("ill-typed explicit zero universe unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(err.contains("type mismatch"), "unexpected error: {err}");
+}
+
+#[test]
+fn oversized_concrete_universe_is_a_diagnostic() {
+    let err = match compile(
+        r#"
+module Demo
+def bad : Type.{1000000} := Nat
+"#,
+    ) {
+        Ok(_) => panic!("oversized universe unexpectedly succeeded"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("exceeds the supported maximum"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn apply_alpha_renaming_handles_collisions_and_lets() {
+    verify_ok(
+        r#"
+module Demo
+theorem coll (given x : Nat) (given x_x1 : Nat) : x = x_x1 -> x = x_x1 := by
+  intro h
+  exact h
+theorem use_coll (given x : Nat) (given y : Nat) : x = y -> x = y := by
+  intro h
+  apply coll
+  exact h
+theorem depcoll (given x : Nat) : (let x_x1 := x in x_x1 = x) -> x = x := by
+  intro h
+  exact Eq.refl Nat x
+theorem use_depcoll (given x : Nat) : (let x_x1 := x in x_x1 = x) -> x = x := by
+  intro h
+  apply depcoll
+  exact h
+theorem letconcl (given x : Nat) : (let x_x1 := x in x_x1 = x) := by
+  exact Eq.refl Nat x
+theorem uselet (given x : Nat) (given x_x1 : Nat) : (let x_x1 := x in x_x1 = x) := by
+  apply letconcl
+theorem needs (given z : Nat) : z = z := by
+  exact Eq.refl Nat z
+theorem usebound (given x : Nat) : (let x_x1 := x in x_x1 = x_x1) := by
+  apply needs
+theorem usenested (given x : Nat) : (let x_x1 := x in let x := 0 in x_x1 = x_x1) := by
+  apply needs
+theorem clue (given z : Nat) : (let w := z in True) := by
+  exact True.intro
+theorem useclue : (let w := 7 in True) := by
+  apply clue
+"#,
+    );
+}
+
+#[test]
+fn apply_ignores_unused_nested_lets() {
+    let mut target = "x = x".to_string();
+    for i in (0..14).rev() {
+        let name = format!("a{i}");
+        let prev = if i == 0 {
+            "x".to_string()
+        } else {
+            format!("a{}", i - 1)
+        };
+        target = format!("let {name} := {prev} * {prev} in {target}");
+    }
+    let src = format!(
+        r#"
+module Demo
+theorem needs (given z : Nat) : z = z := by
+  exact Eq.refl Nat z
+theorem useunused (given x : Nat) : ({target}) := by
+  apply needs
+"#
+    );
+    verify_ok(&src);
+}
+
+#[test]
+fn universe_defaults_cover_aliases_and_eq_recursion() {
+    verify_ok(
+        r#"
+module Demo
+def equality := Eq
+def nat_is_zero (given n : Nat) : Prop := Nat.rec.{1} (fun (x : Nat) => Prop) True (fun (k : Nat) (ih : Prop) => False) n
+theorem nat_succ_neq_zero_test (given n : Nat) : Nat.succ n = 0 -> False := by
+  intro h
+  exact Eq.rec Nat 0 (fun (m : Nat) (hh : 0 = m) => nat_is_zero m) True.intro (Nat.succ n) (Eq.symm Nat (Nat.succ n) 0 h)
+"#,
+    );
 }
 
 #[test]
@@ -215,23 +597,44 @@ theorem zero_add (given n : Nat) : 0 + n = n := by
         .to_string(),
     });
     assert!(r.ok, "open failed: {}", r.message);
-    assert!(r.suggestions.iter().any(|s| s.tactic == "solve poly"), "suggestions: {:?}", r.suggestions);
-    assert!(r.suggestions.iter().any(|s| s.tactic == "induction n"), "suggestions: {:?}", r.suggestions);
+    assert!(
+        r.suggestions.iter().any(|s| s.tactic == "solve poly"),
+        "suggestions: {:?}",
+        r.suggestions
+    );
+    assert!(
+        r.suggestions.iter().any(|s| s.tactic == "induction n"),
+        "suggestions: {:?}",
+        r.suggestions
+    );
     let initial = r.state_id.clone();
 
-    let r = machine.execute(Command::Apply { tactic: "induction n".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "induction n".into(),
+    });
     assert!(r.ok, "induction failed: {}", r.message);
     assert!(r.goals.len() > 1);
 
-    let r = machine.execute(Command::Restore { state_id: initial.clone() });
+    let r = machine.execute(Command::Restore {
+        state_id: initial.clone(),
+    });
     assert!(r.ok, "restore failed: {}", r.message);
-    assert_eq!(r.state_id, initial, "restoring an unchanged immutable state reuses its id");
-    assert_eq!(r.goals.len(), 1, "branching work must not leak into the restored state");
+    assert_eq!(
+        r.state_id, initial,
+        "restoring an unchanged immutable state reuses its id"
+    );
+    assert_eq!(
+        r.goals.len(),
+        1,
+        "branching work must not leak into the restored state"
+    );
 
     let r = machine.execute(Command::Suggest);
     assert!(r.ok);
     assert!(r.suggestions.iter().any(|s| s.tactic == "solve poly"));
-    let r = machine.execute(Command::Apply { tactic: "solve poly".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "solve poly".into(),
+    });
     assert!(r.ok, "suggested solve poly failed: {}", r.message);
     assert!(r.goals.iter().all(|g| g.closed));
 }
@@ -251,13 +654,21 @@ fn protocol_restore_reselects_owning_theorem() {
     assert!(r.ok, "open second failed: {}", r.message);
     assert_eq!(r.theorem.as_deref(), Some("second_goal"));
 
-    let r = machine.execute(Command::Restore { state_id: first_state });
+    let r = machine.execute(Command::Restore {
+        state_id: first_state,
+    });
     assert!(r.ok, "restore failed: {}", r.message);
     assert_eq!(r.theorem.as_deref(), Some("first_goal"));
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial failed: {}", r.message);
     let r = machine.execute(Command::Seal);
-    assert!(r.ok, "restored theorem must seal against its own statement: {}", r.message);
+    assert!(
+        r.ok,
+        "restored theorem must seal against its own statement: {}",
+        r.message
+    );
 }
 
 #[test]
@@ -265,19 +676,30 @@ fn protocol_reseal_rejects_same_name_different_statement() {
     let mut machine = Machine::new();
     let first = "theorem same_name (assuming h : 1 = 1) : 1 = 1 := by\n  exact h\n";
     let second = "theorem same_name (assuming h : 2 = 2) : 2 = 2 := by\n  exact h\n";
-    let r = machine.execute(Command::Open { source: first.to_string() });
+    let r = machine.execute(Command::Open {
+        source: first.to_string(),
+    });
     assert!(r.ok, "open first failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "exact h".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "exact h".into(),
+    });
     assert!(r.ok, "first exact failed: {}", r.message);
     let r = machine.execute(Command::Seal);
     assert!(r.ok, "first seal failed: {}", r.message);
 
-    let r = machine.execute(Command::Open { source: second.to_string() });
+    let r = machine.execute(Command::Open {
+        source: second.to_string(),
+    });
     assert!(r.ok, "open second failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "exact h".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "exact h".into(),
+    });
     assert!(r.ok, "second exact failed: {}", r.message);
     let r = machine.execute(Command::Seal);
-    assert!(!r.ok, "a different statement must not reuse the first theorem bundle");
+    assert!(
+        !r.ok,
+        "a different statement must not reuse the first theorem bundle"
+    );
     assert!(r.sealed.is_none(), "conflicting seal returned a bundle");
 }
 
@@ -288,7 +710,9 @@ fn protocol_open_supports_universe_levels() {
         source: "theorem id_key.{u} (given alpha : Type.{u}) (given a : alpha) : a = a := by\n  trivial\n".to_string(),
     });
     assert!(r.ok, "open failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial failed: {}", r.message);
     let r = machine.execute(Command::Seal);
     assert!(r.ok, "seal failed: {}", r.message);
@@ -302,7 +726,9 @@ def idf.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := a
 theorem use_id.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := by
   trivial
 "#;
-    let r = machine.execute(Command::Open { source: universe_source.to_string() });
+    let r = machine.execute(Command::Open {
+        source: universe_source.to_string(),
+    });
     assert!(r.ok, "open universe theorem failed: {}", r.message);
     let universe_state = r.state_id.clone();
 
@@ -310,10 +736,18 @@ theorem use_id.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := by
         source: "theorem plain_scope : 1 = 1 := by\n  trivial\n".to_string(),
     });
     assert!(r.ok, "open plain theorem failed: {}", r.message);
-    let r = machine.execute(Command::Restore { state_id: universe_state });
+    let r = machine.execute(Command::Restore {
+        state_id: universe_state,
+    });
     assert!(r.ok, "restore failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "exact idf.{u} alpha a".into() });
-    assert!(r.ok, "restored universe scope rejected a valid level parameter: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "exact idf.{u} alpha a".into(),
+    });
+    assert!(
+        r.ok,
+        "restored universe scope rejected a valid level parameter: {}",
+        r.message
+    );
 }
 
 #[test]
@@ -324,14 +758,22 @@ def idf.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := a
 theorem use_id.{u} (given alpha : Type.{u}) (given a : alpha) : alpha := by
   trivial
 "#;
-    let r = machine.execute(Command::Open { source: universe_source.to_string() });
+    let r = machine.execute(Command::Open {
+        source: universe_source.to_string(),
+    });
     assert!(r.ok, "open universe theorem failed: {}", r.message);
     let r = machine.execute(Command::Open {
         source: "theorem broken.{v} : missing = missing := by\n  trivial\n".to_string(),
     });
     assert!(!r.ok, "invalid theorem unexpectedly opened");
-    let r = machine.execute(Command::Apply { tactic: "exact idf.{u} alpha a".into() });
-    assert!(r.ok, "failed open corrupted the current theorem's level scope: {}", r.message);
+    let r = machine.execute(Command::Apply {
+        tactic: "exact idf.{u} alpha a".into(),
+    });
+    assert!(
+        r.ok,
+        "failed open corrupted the current theorem's level scope: {}",
+        r.message
+    );
 }
 
 #[test]
@@ -350,7 +792,9 @@ theorem pair_project : getA (Pair2.mk 3 4) = 3 := by
         .to_string(),
     });
     assert!(r.ok, "open failed: {}", r.message);
-    let r = machine.execute(Command::Apply { tactic: "trivial".into() });
+    let r = machine.execute(Command::Apply {
+        tactic: "trivial".into(),
+    });
     assert!(r.ok, "trivial projection failed: {}", r.message);
     assert!(r.goals.iter().all(|g| g.closed));
 }

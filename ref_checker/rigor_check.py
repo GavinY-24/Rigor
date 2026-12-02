@@ -154,17 +154,24 @@ def decode_bundle(data: bytes):
             else:
                 raise KError("bad level node tag")
 
+    level_cache = {}
+
     def level_of(idx):
+        if idx in level_cache:
+            return level_cache[idx]
         if idx >= len(level_nodes):
             raise KError("level index out of bounds")
         n = level_nodes[idx]
         if n[0] == "zero":
-            return ("zero",)
-        if n[0] == "succ":
-            return ("succ", level_of(n[1]))
-        if n[0] in ("max", "imax"):
-            return (n[0], level_of(n[1]), level_of(n[2]))
-        return ("param", n[1])
+            out = ("zero",)
+        elif n[0] == "succ":
+            out = ("succ", level_of(n[1]))
+        elif n[0] in ("max", "imax"):
+            out = (n[0], level_of(n[1]), level_of(n[2]))
+        else:
+            out = ("param", n[1])
+        level_cache[idx] = out
+        return out
 
     levels = [level_of(i) for i in range(len(level_nodes))]
 
@@ -203,33 +210,40 @@ def decode_bundle(data: bytes):
             else:
                 raise KError(f"bad term node tag {t:#x}")
 
+    term_cache = {}
+
     def term_of(idx, depth=0):
+        if idx in term_cache:
+            return term_cache[idx]
         if idx >= len(term_nodes):
             raise KError("term index out of bounds")
         if depth > 100000:
             raise KError("term graph too deep")
         n = term_nodes[idx]
         if n[0] == "bvar":
-            return ("bvar", n[1])
-        if n[0] == "const":
+            out = ("bvar", n[1])
+        elif n[0] == "const":
             if n[1] >= len(names):
                 raise KError("const name index out of bounds")
-            return ("const", names[n[1]], tuple(levels[i] for i in n[2]))
-        if n[0] == "sort":
-            return ("sort", levels[n[1]])
-        if n[0] == "pi":
-            return ("pi", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "lam":
-            return ("lam", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "app":
-            return ("app", term_of(n[1], depth + 1), term_of(n[2], depth + 1))
-        if n[0] == "let":
-            return ("let", term_of(n[2], depth + 1), term_of(n[3], depth + 1), term_of(n[4], depth + 1))
-        if n[0] == "proj":
-            return ("proj", names[n[1]], n[2], term_of(n[3], depth + 1))
-        if n[0] == "litnat":
-            return ("litnat", n[1])
-        return ("litstr", n[1])
+            out = ("const", names[n[1]], tuple(levels[i] for i in n[2]))
+        elif n[0] == "sort":
+            out = ("sort", levels[n[1]])
+        elif n[0] == "pi":
+            out = ("pi", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "lam":
+            out = ("lam", term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "app":
+            out = ("app", term_of(n[1], depth + 1), term_of(n[2], depth + 1))
+        elif n[0] == "let":
+            out = ("let", term_of(n[2], depth + 1), term_of(n[3], depth + 1), term_of(n[4], depth + 1))
+        elif n[0] == "proj":
+            out = ("proj", names[n[1]], n[2], term_of(n[3], depth + 1))
+        elif n[0] == "litnat":
+            out = ("litnat", n[1])
+        else:
+            out = ("litstr", n[1])
+        term_cache[idx] = out
+        return out
 
     terms = [term_of(i) for i in range(len(term_nodes))]
 
@@ -634,14 +648,69 @@ class Kernel:
                 return e
             e = nxt
 
-    def nat_literal_op(self, name, args):
+    def expr_is_closed_at(self, e, depth):
+        tag = e[0]
+        if tag == "bvar":
+            return e[1] < depth
+        if tag in ("pi", "lam"):
+            return self.expr_is_closed_at(e[-2], depth) and self.expr_is_closed_at(e[-1], depth + 1)
+        if tag == "app":
+            return self.expr_is_closed_at(e[-2], depth) and self.expr_is_closed_at(e[-1], depth)
+        if tag == "let":
+            return (
+                self.expr_is_closed_at(e[1], depth)
+                and self.expr_is_closed_at(e[2], depth)
+                and self.expr_is_closed_at(e[3], depth + 1)
+            )
+        if tag == "proj":
+            return self.expr_is_closed_at(e[3], depth)
+        return True
+
+    def expr_is_closed(self, e):
+        return self.expr_is_closed_at(e, 0)
+
+    def nat_literal_op(self, ctx, name, args):
         def lit(a):
-            return a[1] if a[0] == "litnat" else None
+            if a[0] == "litnat":
+                return a[1]
+            # Match the Rust kernel: nested closed arithmetic is reduced in
+            # strict subterms before deciding whether this operation is a
+            # literal operation.
+            if not self.expr_is_closed(a):
+                return None
+            try:
+                w = self.whnf(ctx, a)
+            except KError:
+                return None
+            return w[1] if w[0] == "litnat" else None
 
         if len(args) < 2:
             return None
-        a, b = lit(args[0]), lit(args[1])
-        if a is None or b is None:
+        if name not in {"Nat.add", "Nat.mul", "Nat.sub", "Nat.pow", "Nat.div", "Nat.mod"}:
+            return None
+        if name == "Nat.mul" and args[0][0] == "litnat" and args[0][1] == 0:
+            result = ("litnat", 0)
+            for a in args[2:]:
+                result = ("app", result, a)
+            return result
+        if name == "Nat.pow":
+            # Power recurses on the exponent; zero discards the base.
+            b = lit(args[1])
+            if b is None:
+                return None
+            if b == 0:
+                return ("litnat", 1)
+            if b > 10_000:
+                return None
+            a = lit(args[0])
+            return None if a is None else ("litnat", a**b)
+        a = lit(args[0])
+        if a is None:
+            return None
+        if name == "Nat.mul" and a == 0:
+            return ("litnat", 0)
+        b = lit(args[1])
+        if b is None:
             return None
         if name == "Nat.add":
             return ("litnat", a + b)
@@ -649,10 +718,6 @@ class Kernel:
             return ("litnat", a * b)
         if name == "Nat.sub":
             return ("litnat", max(0, a - b))
-        if name == "Nat.pow":
-            if b > 10_000:
-                return None
-            return ("litnat", a**b)
         if name == "Nat.div":
             return ("litnat", 0 if b == 0 else a // b)
         if name == "Nat.mod":
@@ -679,7 +744,7 @@ class Kernel:
                 return result
             if head[0] == "const":
                 name, levels = head[1], head[2]
-                r = self.nat_literal_op(name, args)
+                r = self.nat_literal_op(ctx, name, args)
                 if r is not None:
                     return r
                 decl = self.env.get(name)
