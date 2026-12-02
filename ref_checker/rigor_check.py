@@ -623,6 +623,39 @@ class Kernel:
         self.max_steps = 60_000_000
         self.level_scope = 0  # level params of the decl being admitted
         self.quot_used = False
+        self.infer_cache = {}
+        self.defeq_cache = {}
+        self.term_refs = {}
+        self.ctx_key_to_id = {}
+        self.ctx_refs = []
+
+    def reset_term_caches(self):
+        self.infer_cache.clear()
+        self.defeq_cache.clear()
+        self.term_refs.clear()
+        self.ctx_key_to_id.clear()
+        self.ctx_refs.clear()
+
+    def intern_term(self, e):
+        ident = id(e)
+        self.term_refs[ident] = e
+        return ident
+
+    def intern_ctx(self, ctx):
+        key = self.cache_ctx_key(ctx)
+        cid = self.ctx_key_to_id.get(key)
+        if cid is None:
+            cid = len(self.ctx_refs)
+            self.ctx_key_to_id[key] = cid
+            self.ctx_refs.append(tuple(ctx))
+        return cid
+
+    def store_infer(self, key, out):
+        self.infer_cache[key] = self.intern_term(out)
+
+    @staticmethod
+    def cache_ctx_key(ctx):
+        return tuple((id(ty), 0 if value is None else id(value)) for ty, value in ctx)
 
     def tick(self):
         self.steps += 1
@@ -951,9 +984,18 @@ class Kernel:
         return s[0] == "sort" and _is_zero(ref_of_level(s[1]))
 
     def defeq(self, ctx, a, b):
-        self.tick()
         if a == b:
             return True
+        key = (self.intern_term(a), self.intern_term(b), self.intern_ctx(ctx))
+        if key in self.defeq_cache:
+            return True
+        if self.defeq_uncached(ctx, a, b):
+            self.defeq_cache[key] = True
+            return True
+        return False
+
+    def defeq_uncached(self, ctx, a, b):
+        self.tick()
         na, nb = self.nat_value(ctx, a), self.nat_value(ctx, b)
         if na is not None and nb is not None:
             return na == nb
@@ -1038,34 +1080,50 @@ class Kernel:
 
     def infer(self, ctx, e):
         self.tick()
+        key = (self.intern_term(e), self.intern_ctx(ctx))
+        hit = self.infer_cache.get(key)
+        if hit is not None:
+            return self.term_refs[hit]
         tag = e[0]
         if tag == "bvar":
             idx = len(ctx) - 1 - e[1]
             if not (0 <= idx < len(ctx)):
                 raise KError("unbound variable")
-            return shift(ctx[idx][0], e[1] + 1, 0)
+            out = shift(ctx[idx][0], e[1] + 1, 0)
+            self.store_infer(key, out)
+            return out
         if tag == "sort":
             self.validate_level(e[1])
-            return ("sort", ("succ", e[1]))
+            out = ("sort", ("succ", e[1]))
+            self.store_infer(key, out)
+            return out
         if tag == "pi":
             a = self.level_of_sort(ctx, e[1])
             b = self.level_of_sort(ctx + [(e[1], None)], e[2])
-            return ("sort", ("imax", a, b))
+            out = ("sort", ("imax", a, b))
+            self.store_infer(key, out)
+            return out
         if tag == "lam":
             self.level_of_sort(ctx, e[1])
             body_ty = self.infer(ctx + [(e[1], None)], e[2])
-            return ("pi", e[1], body_ty)
+            out = ("pi", e[1], body_ty)
+            self.store_infer(key, out)
+            return out
         if tag == "app":
             fty = self.infer(ctx, e[1])
             fw = self.whnf(ctx, fty)
             if fw[0] != "pi":
                 raise KError("application of a non-function")
             self.check(ctx, e[2], fw[1])
-            return subst_top(fw[2], e[2])
+            out = subst_top(fw[2], e[2])
+            self.store_infer(key, out)
+            return out
         if tag == "let":
             self.level_of_sort(ctx, e[1])
             self.check(ctx, e[2], e[1])
-            return self.infer(ctx + [(e[1], e[2])], e[3])
+            out = self.infer(ctx + [(e[1], e[2])], e[3])
+            self.store_infer(key, out)
+            return out
         if tag == "const":
             name, levels = e[1], e[2]
             decl = self.env.get(name)
@@ -1080,7 +1138,9 @@ class Kernel:
                 self.validate_level(lv)
             if decl.get("recursor"):
                 self.check_recursor_elim(decl, levels)
-            return subst_levels(decl["ty"], levels)
+            out = subst_levels(decl["ty"], levels)
+            self.store_infer(key, out)
+            return out
         if tag == "proj":
             struct_name, idx, term = e[1], e[2], e[3]
             tty = self.infer(ctx, term)
@@ -1100,15 +1160,21 @@ class Kernel:
             subst_args = list(targs[: ind["num_params"]])
             for k in range(idx):
                 subst_args.append(("proj", struct_name, k, term))
-            return subst_telescope(field_ty, subst_args)
+            out = subst_telescope(field_ty, subst_args)
+            self.store_infer(key, out)
+            return out
         if tag == "litnat":
             if "Nat" not in self.env:
                 raise UnsupportedError("Nat literal used before Nat is declared")
-            return ("const", "Nat", ())
+            out = ("const", "Nat", ())
+            self.store_infer(key, out)
+            return out
         if tag == "litstr":
             if "String" not in self.env:
                 raise UnsupportedError("String literal used before String is declared")
-            return ("const", "String", ())
+            out = ("const", "String", ())
+            self.store_infer(key, out)
+            return out
         raise KError(f"cannot infer type of {tag}")
 
     def validate_level(self, lv):
@@ -1148,6 +1214,7 @@ class Kernel:
     # ---- admission ----
 
     def admit_value_decl(self, d):
+        self.reset_term_caches()
         self.level_scope = len(d["level_params"])
         # the type must be a type
         s = self.infer([], d["ty"])

@@ -6,3 +6,9 @@ theorem real_mul_bundled_cauchy (given x y : Real) : Real.isCauchy (Real.mul x y
 
 theorem real_mul_one_cauchy (given x : Real) : Real.isCauchy (Real.mul x Real.one).seq := by
   exact (Real.mul x Real.one).cauchy
+
+theorem real_mul_congruent_example (given x1 x2 y1 y2 : Real) : Real.eq x1 x2 -> Real.eq y1 y2 -> Real.eq (Real.mul x1 y1) (Real.mul x2 y2) := by
+  exact real_mul_congr x1 x2 y1 y2
+
+theorem real_ofrat_cauchy (given q : Rat) (given hq : Rat.valid q) : Real.isCauchy (Real.ofRat q hq).seq := by
+  exact (Real.ofRat q hq).cauchy
