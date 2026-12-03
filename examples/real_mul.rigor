@@ -1,0 +1,20 @@
+module Examples.RealMul
+import Rigor.RealMul
+
+theorem real_mul_bundled_cauchy (given x y : Real) : Real.isCauchy (Real.mul x y).seq := by
+  exact (Real.mul x y).cauchy
+
+theorem real_mul_one_cauchy (given x : Real) : Real.isCauchy (Real.mul x Real.one).seq := by
+  exact (Real.mul x Real.one).cauchy
+
+theorem real_mul_congruent_example (given x1 x2 y1 y2 : Real) : Real.eq x1 x2 -> Real.eq y1 y2 -> Real.eq (Real.mul x1 y1) (Real.mul x2 y2) := by
+  exact real_mul_congr x1 x2 y1 y2
+
+theorem real_ofrat_cauchy (given q : Rat) (given hq : Rat.valid q) : Real.isCauchy (Real.ofRat q hq).seq := by
+  exact (Real.ofRat q hq).cauchy
+
+theorem real_mul_add_left_solver_example (given x y z : Real) : Real.eq (Real.mul x (Real.add y z)) (Real.add (Real.mul x y) (Real.mul x z)) := by
+  solve real
+
+theorem real_ofrat_mul_example (given q r : Rat) (given hq : Rat.valid q) (given hr : Rat.valid r) : Real.eq (Real.ofRat (Rat.mul q r) (Rat.mul_valid q r hq hr)) (Real.mul (Real.ofRat q hq) (Real.ofRat r hr)) := by
+  exact real_ofRat_mul q r hq hr

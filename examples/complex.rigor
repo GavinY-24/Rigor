@@ -1,0 +1,29 @@
+module Examples.Complex
+import Rigor.Complex
+
+theorem complex_add_comm_example (given z w : Complex) : Complex.eq (Complex.add z w) (Complex.add w z) := by
+  exact complex_add_comm z w
+
+theorem complex_mul_comm_example (given z w : Complex) : Complex.eq (Complex.mul z w) (Complex.mul w z) := by
+  exact complex_mul_comm z w
+
+theorem complex_mul_one_right_example (given z : Complex) : Complex.eq (Complex.mul z Complex.one) z := by
+  exact complex_mul_one_right z
+
+theorem complex_mul_assoc_example (given x y z : Complex) : Complex.eq (Complex.mul (Complex.mul x y) z) (Complex.mul x (Complex.mul y z)) := by
+  exact complex_mul_assoc x y z
+
+theorem complex_mul_add_left_example (given x y z : Complex) : Complex.eq (Complex.mul x (Complex.add y z)) (Complex.add (Complex.mul x y) (Complex.mul x z)) := by
+  exact complex_mul_add_left x y z
+
+theorem complex_mul_one_left_example (given z : Complex) : Complex.eq (Complex.mul Complex.one z) z := by
+  exact complex_mul_one_left z
+
+theorem complex_add_mul_right_example (given x y z : Complex) : Complex.eq (Complex.mul (Complex.add x y) z) (Complex.add (Complex.mul x z) (Complex.mul y z)) := by
+  exact complex_add_mul_right x y z
+
+theorem complex_mul_conj_example (given z : Complex) : Complex.eq (Complex.mul z (Complex.conj z)) (Complex.ofReal (Complex.normSq z)) := by
+  exact complex_mul_conj z
+
+theorem complex_ofReal_mul_example (given x y : Real) : Complex.eq (Complex.ofReal (Real.mul x y)) (Complex.mul (Complex.ofReal x) (Complex.ofReal y)) := by
+  exact complex_ofReal_mul x y

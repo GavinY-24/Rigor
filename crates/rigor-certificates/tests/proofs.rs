@@ -79,6 +79,54 @@ fn poly_identity_three_factor_comm() {
 }
 
 #[test]
+fn poly_identity_four_factor_regroup() {
+    let mut k = bootstrap_kernel().expect("bootstrap");
+    let v = |i| PolyExpr::var(i);
+    let lhs = PolyExpr::mul(PolyExpr::mul(v(0), v(1)), PolyExpr::mul(v(2), v(3)));
+    let rhs = PolyExpr::mul(v(0), PolyExpr::mul(v(1), PolyExpr::mul(v(2), v(3))));
+    let vars = vec!["a".to_string(), "b".to_string(), "c".to_string(), "d".to_string()];
+    let proof = poly_identity_proof(&lhs, &rhs, &vars).expect("build");
+    let ty = stdlib::eq(
+        stdlib::nat(),
+        rigor_certificates::poly::poly_to_nexpr(&lhs, &vars),
+        rigor_certificates::poly::poly_to_nexpr(&rhs, &vars),
+    );
+    check_proof(&mut k, &ty, &proof, &["a", "b", "c", "d"]);
+}
+
+#[test]
+fn poly_identity_four_factor_reorder() {
+    let mut k = bootstrap_kernel().expect("bootstrap");
+    let v = |i| PolyExpr::var(i);
+    let lhs = PolyExpr::mul(PolyExpr::mul(v(0), v(1)), PolyExpr::mul(v(2), v(3)));
+    let rhs = PolyExpr::mul(PolyExpr::mul(v(0), v(2)), PolyExpr::mul(v(1), v(3)));
+    let vars = vec!["a".to_string(), "b".to_string(), "c".to_string(), "d".to_string()];
+    let proof = poly_identity_proof(&lhs, &rhs, &vars).expect("build");
+    let ty = stdlib::eq(stdlib::nat(), rigor_certificates::poly::poly_to_nexpr(&lhs, &vars), rigor_certificates::poly::poly_to_nexpr(&rhs, &vars));
+    check_proof(&mut k, &ty, &proof, &["a", "b", "c", "d"]);
+}
+
+
+
+#[test]
+fn poly_identity_product_of_binomials() {
+    for n in 2..=5usize {
+        let mut k = bootstrap_kernel().expect("bootstrap");
+        let vars: Vec<String> = (0..3*n).map(|i| format!("x{i}")).collect();
+        let factor = |i: usize| PolyExpr::add(PolyExpr::var(3*i), PolyExpr::var(3*i+1));
+        let mut lhs = factor(0);
+        for i in 1..n { lhs = PolyExpr::mul(lhs, factor(i)); }
+        // Multiply the same factors in reverse order and regroup to the right.
+        let mut rhs = factor(0);
+        for i in 1..n { rhs = PolyExpr::mul(rhs, factor(n-i)); }
+        let proof = poly_identity_proof(&lhs, &rhs, &vars).expect("build");
+        let ty = stdlib::eq(stdlib::nat(), rigor_certificates::poly::poly_to_nexpr(&lhs, &vars), rigor_certificates::poly::poly_to_nexpr(&rhs, &vars));
+        let scope: Vec<&str> = vars.iter().map(|s| s.as_str()).collect();
+        check_proof(&mut k, &ty, &proof, &scope);
+    }
+}
+
+#[test]
 fn poly_identity_cube_and_scale() {
     // Like-term collection in a cube, and scaling a sum by a coefficient
     // above 1. Both are routine for a ring tactic; the merge walk used to

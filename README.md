@@ -66,8 +66,9 @@ when the bundle or challenge file itself is the desired artifact.
 
 Surface files name their dependencies with `import`. `rigor build` and
 `rigor check` resolve missing `Rigor.*` imports from `stdlib/`, order
-dependencies before importers, and compile them as one unit because declaration
-names are global.
+dependencies before importers, and compile them as one logical unit because
+declaration names are global. Content-addressed dependency environments are
+reused when that compilation model allows it.
 
 ## Agent-first proving
 
@@ -108,6 +109,11 @@ Minimal session:
 {"op":"quit"}
 ```
 
+Machine `open` sources can use filesystem `import` declarations. On the first
+open of a session they are preloaded through the same dependency cache; because
+the kernel environment is append-only, later opens cannot add a new import
+closure retroactively.
+
 A dependency-free Python client is available at `agent/rigor_machine.py`;
 `examples/agent_zero_add.py` demonstrates open → suggested tactic → verified
 seal end to end. `examples/zero_add.rigor` is the corresponding batch example.
@@ -134,37 +140,60 @@ it and reports the assumption.
 
 ## Analysis foundation
 
-The bootstrap library now contains the first checked step toward real and
-complex analysis. `Real` is a bundled Cauchy sequence of rational
-representatives together with proofs that every denominator is positive and
-that the sequence is Cauchy; `Real.eq` is eventual closeness of
-representatives. The library proves the Cauchy/validity obligations for the
-zero and one constant sequences and proves `Real.eq Real.zero Real.zero`.
-`Complex` is an ordered pair of reals, with checked `Complex.zero` and
-`Complex.i` constants.
+Rigor now has a small but genuinely kernel-checked constructive analysis
+core. `Real` is a bundled Cauchy sequence of rational representatives with
+validity and Cauchy proofs; `Real.eq` is eventual closeness. The standard
+library constructively proves Cauchy closure under addition, negation, and
+multiplication, then packages those operations as `Real.add`, `Real.neg`, and
+`Real.mul`. It also proves the real commutative-ring laws, congruence of the
+operations, rational embedding through `Real.ofRat`, and the first ordering
+facts (`Real.lt`, `Real.le`, and `0 < 1`).
 
-The source standard library now includes independently replayed ordered
-arithmetic: natural truncated subtraction and distance laws, integer
-absolute-value triangle/scaling laws, monotone scaling of integer order, and
-the rational triangle inequality (`stdlib/rat_order.rigor`). Addition,
-multiplication, limits, and completeness still need their Cauchy-sequence
-correctness proofs.
+`Complex` is a pair of reals with constructive addition, subtraction,
+multiplication, setoid equality, the full commutative-ring laws, conjugation,
+norm squared, and a real embedding. `complex_mul_conj` proves that
+`z * conj z` is its real norm squared. This is not yet a
+complex-analysis library: inversion/division for nonzero reals, order
+transitivity, limits, completeness, continuity, derivatives, integrals, and
+power series are still missing.
 
-Rational arithmetic now uses a raw pair-of-naturals integer representation
-(`Z`) chosen for automation rather than sign-case proof scripts. The
+Rational arithmetic uses a raw pair-of-naturals integer representation (`Z`)
+chosen for automation rather than sign-case proof scripts. The
 proof-producing `solve z` and `solve rat` tactics handle open integer/rational
-semiring identities
-over `+`, `-`, and `*` stated with `Rat.eqv`, including inversion/division
-by nonzero closed rational terms; unlike an oracle, it returns a
-kernel-checkable proof term whose arithmetic obligations are discharged by the
-existing commutative-semiring normalizer.
+semiring identities over `+`, `-`, and `*` stated with `Rat.eqv`, including
+inversion/division by nonzero closed rational terms. `solve real` automates
+open Cauchy-real ring identities by reducing them pointwise to rational
+certificates; unlike an oracle, it returns a kernel-checkable proof term.
+
+```rigor
+theorem real_distrib_test (given x y z : Real) :
+  Real.eq (Real.mul x (Real.add y z))
+          (Real.add (Real.mul x y) (Real.mul x z)) := by
+  solve real
+```
+
+The solver is useful but not yet mature: pointwise rational encodings make
+larger real-ring proofs expensive, and first-time complex-library builds can
+use many gigabytes of memory. The CLI therefore reuses content-addressed
+local dependency artifacts automatically (cache directory controlled by
+`RIGOR_BUILD_CACHE`; opt out with `--no-build-cache`). These artifacts are
+producer-side compilation caches, not verification evidence: emitted bundles
+still require independent kernel verification. On the session VM, rebuilding
+`examples/complex.rigor` dropped from 122s/16.2GB cold to 2.45s/252MB warm,
+producing a bit-identical bundle that verified successfully. Interactive
+machine sessions now preload filesystem imports through the same artifact
+cache. Direct real-ring normalization remains active scalability work.
 
 ## Lightweightness snapshot
 
-On this checkout the stripped release `rigor` binary is about 3.0 MiB.
+On this checkout the stripped release `rigor` binary is about 2.9 MiB.
 Building `stdlib/rat_order.rigor` (including its natural-number dependency,
 181 kernel declarations and 39 proof tickets) takes about 0.26s, and
 independent Python replay verification takes about 0.12s on the session VM.
+The much larger real-ordering example verifies in Rust in about 4.8s
+(3.59M kernel steps, 6.08MB bundle) and independently replays in Python in
+about 42s/274MB. These numbers are a scalability baseline, not a claim of
+parity with Lean.
 
 
 ## Conformance

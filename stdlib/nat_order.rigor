@@ -978,3 +978,25 @@ theorem z_lt_zero_ofNat_pos (given k : Nat) : Nat.le 1 k -> Z.lt Z.zero (Z.ofNat
   intro hk
   have hkk0 : k = k + 0 := Eq.symm Nat (k + 0) k (Nat.add_zero k)
   exact nat_le_eq_congr_right k (k + 0) 1 hkk0 hk
+
+theorem nat_le_sum4_first (given a b c d : Nat) : Nat.le a (a + (b + (c + d))) := by
+  exact Nat.le_add_right a (b + (c + d))
+
+theorem nat_le_sum4_second (given a b c d : Nat) : Nat.le b (a + (b + (c + d))) := by
+  have h1 : Nat.le b (b + (c + d)) := Nat.le_add_right b (c + d)
+  have h2 : Nat.le (b + (c + d)) (a + (b + (c + d))) := nat_le_add_right_explicit a (b + (c + d))
+  exact Nat.le_trans b (b + (c + d)) (a + (b + (c + d))) h1 h2
+
+theorem nat_le_sum4_third (given a b c d : Nat) : Nat.le c (a + (b + (c + d))) := by
+  have h1 : Nat.le c (c + d) := Nat.le_add_right c d
+  have h2 : Nat.le (c + d) (b + (c + d)) := nat_le_add_right_explicit b (c + d)
+  have h3 : Nat.le c (b + (c + d)) := Nat.le_trans c (c + d) (b + (c + d)) h1 h2
+  have h4 : Nat.le (b + (c + d)) (a + (b + (c + d))) := nat_le_add_right_explicit a (b + (c + d))
+  exact Nat.le_trans c (b + (c + d)) (a + (b + (c + d))) h3 h4
+
+theorem nat_le_sum4_fourth (given a b c d : Nat) : Nat.le d (a + (b + (c + d))) := by
+  have h1 : Nat.le d (c + d) := nat_le_add_right_explicit c d
+  have h2 : Nat.le (c + d) (b + (c + d)) := nat_le_add_right_explicit b (c + d)
+  have h3 : Nat.le d (b + (c + d)) := Nat.le_trans d (c + d) (b + (c + d)) h1 h2
+  have h4 : Nat.le (b + (c + d)) (a + (b + (c + d))) := nat_le_add_right_explicit a (b + (c + d))
+  exact Nat.le_trans d (b + (c + d)) (a + (b + (c + d))) h3 h4

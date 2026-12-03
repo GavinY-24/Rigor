@@ -153,6 +153,25 @@ fn help_json() -> String {
     )
 }
 
+/// Preload filesystem imports for an in-memory OPEN source using the same
+/// content-addressed dependency artifacts as batch compilation. The machine
+/// environment is append-only, so replacement is safe only before any user
+/// work; once a session has proof state, imports must already be present.
+fn prepare_machine_imports(machine: &mut Machine, source: &str) -> Result<(), String> {
+    let sources = crate::load_sources_with_virtual_root(source)?;
+    let deps: Vec<(String, String, bool)> = sources.iter().filter(|s| !s.2).cloned().collect();
+    if deps.is_empty() {
+        return Ok(());
+    }
+    if !machine.is_fresh() {
+        return Err("filesystem imports are only supported on the first open of a machine session".into());
+    }
+    let dep_combined = crate::order_sources(&deps)?;
+    let kernel = crate::dependency_kernel_from_source(&dep_combined, "constructive")?;
+    machine.reset_with_kernel(kernel);
+    Ok(())
+}
+
 /// Run the JSONL protocol until EOF or a quit command.
 pub fn run() -> ExitCode {
     let stdin = std::io::stdin();
@@ -205,6 +224,14 @@ pub fn run() -> ExitCode {
         } else {
             Policy::constructive()
         };
+        if let Command::Open { source } = &cmd {
+            if let Err(e) = prepare_machine_imports(&mut machine, source) {
+                let resp = machine.error_response(&e);
+                let _ = writeln!(stdout, "{}", response_json(&resp, None, None, false));
+                let _ = stdout.flush();
+                continue;
+            }
+        }
         let resp = machine.execute(cmd);
         let mut verification_json = None;
         let mut output_error = None;

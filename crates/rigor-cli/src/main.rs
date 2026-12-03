@@ -71,7 +71,11 @@ fn parse_args(rest: &[String]) -> Args {
     while i < rest.len() {
         let s = &rest[i];
         if let Some(f) = s.strip_prefix("--") {
-            if i + 1 < rest.len() && !rest[i + 1].starts_with("--") {
+            let is_switch = matches!(
+                f,
+                "assumptions" | "coercions" | "help" | "independent" | "json" | "no-build-cache" | "pin-override"
+            );
+            if !is_switch && i + 1 < rest.len() && !rest[i + 1].starts_with("--") {
                 a.flags.insert(f.to_string(), rest[i + 1].clone());
                 i += 2;
             } else {
@@ -150,10 +154,33 @@ fn module_imports(src: &str) -> Vec<String> {
         .collect()
 }
 
+fn final_profile_strict(src: &str) -> bool {
+    let mut strict = true;
+    for decl in parsed_decls(src) {
+        if let rigor_front::SDecl::Profile { strict: value } = decl {
+            strict = value;
+        }
+    }
+    strict
+}
+
+fn roots_and_challenges_of(src: &str) -> (Vec<String>, Vec<(String, Vec<String>)>) {
+    let mut roots = Vec::new();
+    let mut challenges = Vec::new();
+    for decl in parsed_decls(src) {
+        match decl {
+            rigor_front::SDecl::Theorem { name, .. } => roots.push(name),
+            rigor_front::SDecl::Challenge { name, roots } => challenges.push((name, roots)),
+            _ => {}
+        }
+    }
+    (roots, challenges)
+}
+
 /// Order module sources so that imports come before importers, then
 /// concatenate into one compilation unit (declaration names are global).
 /// Files are visited in CLI order; the sort is stable.
-fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
+pub(crate) fn order_source_entries(sources: &[(String, String, bool)]) -> Result<Vec<(String, String, bool)>, String> {
     #[derive(Clone, PartialEq, Eq, Hash)]
     enum SourceKey {
         Named(String),
@@ -167,9 +194,10 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
     }
 
     let mut keys = Vec::new();
-    let mut by_key: std::collections::HashMap<SourceKey, &str> = Default::default();
+    let mut by_key: std::collections::HashMap<SourceKey, usize> = Default::default();
     let mut named: std::collections::HashMap<String, SourceKey> = Default::default();
-    for (index, (_, src)) in sources.iter().enumerate() {
+    for (index, _) in sources.iter().enumerate() {
+        let src = &sources[index].1;
         let module = module_of(src);
         let key = if module.is_empty() {
             SourceKey::Unnamed(index)
@@ -181,19 +209,20 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
                 return Err(format!("duplicate module '{name}' among input files"));
             }
         }
-        by_key.insert(key.clone(), src.as_str());
+        by_key.insert(key.clone(), index);
         keys.push(key);
     }
 
-    let mut ordered: Vec<&str> = Vec::new();
+    let mut ordered: Vec<usize> = Vec::new();
     let mut done: std::collections::HashSet<SourceKey> = Default::default();
-    fn visit<'a>(
+    fn visit(
         key: &SourceKey,
-        by_key: &std::collections::HashMap<SourceKey, &'a str>,
+        sources: &[(String, String, bool)],
+        by_key: &std::collections::HashMap<SourceKey, usize>,
         named: &std::collections::HashMap<String, SourceKey>,
         done: &mut std::collections::HashSet<SourceKey>,
         stack: &mut Vec<SourceKey>,
-        ordered: &mut Vec<&'a str>,
+        ordered: &mut Vec<usize>,
     ) -> Result<(), String> {
         if done.contains(key) {
             return Ok(());
@@ -201,23 +230,24 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
         if stack.iter().any(|k| k == key) {
             return Err(format!("import cycle involving module '{}'", key_name(key)));
         }
-        let Some(src) = by_key.get(key).copied() else {
+        let Some(&index) = by_key.get(key) else {
             return Ok(()); // import of a module not among the inputs: ignore
         };
         stack.push(key.clone());
-        for dep in module_imports(src) {
+        for dep in module_imports(&sources[index].1) {
             if let Some(dep_key) = named.get(&dep) {
-                visit(dep_key, by_key, named, done, stack, ordered)?;
+                visit(dep_key, sources, by_key, named, done, stack, ordered)?;
             }
         }
         stack.pop();
         done.insert(key.clone());
-        ordered.push(src);
+        ordered.push(index);
         Ok(())
     }
     for key in &keys {
         visit(
             key,
+            sources,
             &by_key,
             &named,
             &mut done,
@@ -225,7 +255,15 @@ fn order_sources(sources: &[(String, String)]) -> Result<String, String> {
             &mut ordered,
         )?;
     }
-    Ok(ordered.join("\n"))
+    Ok(ordered.into_iter().map(|i| sources[i].clone()).collect())
+}
+
+pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String, String> {
+    Ok(order_source_entries(sources)?
+        .iter()
+        .map(|(_, src, _)| src.as_str())
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 fn snake_component(s: &str) -> String {
@@ -272,19 +310,21 @@ fn find_stdlib_module(module: &str, importer: &str) -> Option<std::path::PathBuf
     None
 }
 
-fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, String> {
-    let mut queue: std::collections::VecDeque<(String, String, bool)> = Default::default();
+fn load_sources_from_queue(
+    queue: std::collections::VecDeque<(String, String, bool)>,
+) -> Result<Vec<(String, String, bool)>, String> {
+    let mut queue = queue;
     let mut supplied_modules: std::collections::HashSet<String> = Default::default();
-    for f in paths {
-        let src = read_text(f)?;
-        let name = module_of(&src);
-        if !name.is_empty() {
-            supplied_modules.insert(name);
+    for (_, src, explicit) in &queue {
+        if *explicit {
+            let name = module_of(src);
+            if !name.is_empty() {
+                supplied_modules.insert(name);
+            }
         }
-        queue.push_back((f.clone(), src, true));
     }
 
-    let mut sources: Vec<(String, String)> = Vec::new();
+    let mut sources: Vec<(String, String, bool)> = Vec::new();
     let mut loaded_modules: std::collections::HashSet<String> = Default::default();
     while let Some((f, src, explicit)) = queue.pop_front() {
         let name = module_of(&src);
@@ -307,24 +347,230 @@ fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String)>, 
                 return Err(format!("import '{dep}' in {f} was not provided and no matching stdlib module was found"));
             }
         }
-        sources.push((f, src));
+        sources.push((f, src, explicit));
     }
     Ok(sources)
 }
 
+fn load_sources_with_imports(paths: &[String]) -> Result<Vec<(String, String, bool)>, String> {
+    let mut queue: std::collections::VecDeque<(String, String, bool)> = Default::default();
+    for f in paths {
+        let src = read_text(f)?;
+        queue.push_back((f.clone(), src, true));
+    }
+    load_sources_from_queue(queue)
+}
+
+/// Resolve the filesystem import closure for an in-memory source, searching
+/// from the current working directory. Used by the interactive machine.
+pub(crate) fn load_sources_with_virtual_root(source: &str) -> Result<Vec<(String, String, bool)>, String> {
+    let mut queue: std::collections::VecDeque<(String, String, bool)> = Default::default();
+    queue.push_back(("<machine>".to_string(), source.to_string(), true));
+    load_sources_from_queue(queue)
+}
+
+fn build_cache_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("RIGOR_BUILD_CACHE") {
+        return PathBuf::from(dir);
+    }
+    if let Ok(dir) = std::env::var("XDG_CACHE_HOME") {
+        return PathBuf::from(dir).join("rigor").join("build");
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return PathBuf::from(home).join(".cache").join("rigor").join("build");
+    }
+    PathBuf::from(".rigor-cache").join("build")
+}
+
+fn compiler_fingerprint() -> Vec<u8> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|bytes| rigor_spec::sha256(&bytes).to_vec())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").as_bytes().to_vec())
+}
+
+fn dependency_cache_key(dep_source: &str, policy_name: &str) -> String {
+    let mut data = b"rigor-build-cache-v1\0".to_vec();
+    data.extend(compiler_fingerprint());
+    data.extend(policy_name.as_bytes());
+    data.push(0);
+    data.extend(dep_source.as_bytes());
+    rigor_spec::sha256::to_hex(&rigor_spec::sha256(&data))
+}
+
+struct BuildCacheLock {
+    path: PathBuf,
+}
+
+impl Drop for BuildCacheLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Best-effort cross-process mutex for one cache key. Parallel builds otherwise
+/// compile the same large dependency closure concurrently and can multiply peak
+/// memory by the test runner's parallelism. A stale lock older than ten minutes
+/// is reclaimed; if no lock can be acquired, compilation still proceeds rather
+/// than failing the user's build.
+fn acquire_build_cache_lock(cache_dir: &std::path::Path, key: &str) -> Option<BuildCacheLock> {
+    if std::fs::create_dir_all(cache_dir).is_err() {
+        return None;
+    }
+    let path = cache_dir.join(format!("{key}.lock"));
+    for _ in 0..12_000 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                use std::io::Write as _;
+                let _ = writeln!(f, "{}", std::process::id());
+                return Some(BuildCacheLock { path });
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return None,
+            Err(_) => {
+                let stale = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .map(|age| age.as_secs() > 600)
+                    .unwrap_or(false);
+                if stale {
+                    let _ = std::fs::remove_file(&path);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    None
+}
+
+fn store_build_cache_artifact(dep_source: &str, policy_name: &str, bytes: &[u8]) {
+    let key = dependency_cache_key(dep_source, policy_name);
+    let cache_dir = build_cache_dir();
+    if std::fs::create_dir_all(&cache_dir).is_err() {
+        return;
+    }
+    let tmp = cache_dir.join(format!("{key}.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, cache_dir.join(format!("{key}.rigorb")));
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Build or load the trusted kernel environment for one ordered dependency
+/// closure. This is shared by batch compilation and interactive machine import
+/// preloading. See the cache-safety note on `compile_inputs`.
+pub(crate) fn dependency_kernel_from_source(dep_combined: &str, policy_name: &str) -> Result<rigor_kernel::Kernel, String> {
+    let key = dependency_cache_key(dep_combined, policy_name);
+    let cache_dir = build_cache_dir();
+    let cache_path = cache_dir.join(format!("{key}.rigorb"));
+    let _cache_lock = acquire_build_cache_lock(&cache_dir, &key);
+
+    if let Ok(bytes) = std::fs::read(&cache_path) {
+        if let Ok(kernel) = rigor_runtime::kernel_from_bundle_trusted(&bytes, 20_000_000) {
+            return Ok(kernel);
+        }
+        eprintln!("warning: ignoring unusable build cache entry {}", cache_path.display());
+    }
+
+    let dep_module = rigor_front::compile_with(dep_combined, policy_name)?;
+    store_build_cache_artifact(dep_combined, policy_name, &dep_module.bundle_bytes);
+    rigor_runtime::kernel_from_bundle_trusted(&dep_module.bundle_bytes, 20_000_000)
+}
+
+/// Compile explicit inputs while reusing a trusted local artifact for their
+/// imported dependency closure. The cached artifact is a producer convenience,
+/// not a verification result: every emitted bundle still has to pass the
+/// independent verifier. Corrupt or incompatible cache entries are ignored and
+/// regenerated.
 fn compile_inputs(
     files: &[String],
     policy_name: &str,
+    use_build_cache: bool,
 ) -> Result<rigor_front::CompiledModule, String> {
     let sources = load_sources_with_imports(files)?;
-    let combined = order_sources(&sources)?;
-    rigor_front::compile_with(&combined, policy_name)
+    // A supplied module can still be a prerequisite of an auto-loaded import
+    // (for example an explicit NatOrder beside an example that auto-loads
+    // RatOrder). Such supplied modules must be inside the cached dependency
+    // environment rather than withheld until the target compilation unit.
+    let mut imported_modules: std::collections::HashSet<String> = Default::default();
+    for (_, src, _) in &sources {
+        imported_modules.extend(module_imports(src));
+    }
+    let is_prerequisite = |src: &str, explicit: bool| {
+        explicit && imported_modules.contains(&module_of(src))
+    };
+    let explicit: Vec<(String, String, bool)> = sources
+        .iter()
+        .filter(|s| s.2 && !is_prerequisite(&s.1, s.2))
+        .cloned()
+        .collect();
+    let deps: Vec<(String, String, bool)> = sources
+        .iter()
+        .filter(|s| !s.2 || is_prerequisite(&s.1, s.2))
+        .cloned()
+        .collect();
+    // Unnamed inputs cannot declare their own dependencies, but earlier ones
+    // still contribute globals to later auto-loaded modules in the legacy
+    // concatenation semantics. Dependency artifacts cannot represent that
+    // cross-input coupling, so preserve correctness by using the concatenated
+    // path whenever such an input is present.
+    let has_unnamed_explicit = sources.iter().any(|s| s.2 && module_of(&s.1).is_empty());
+    // A cached dependency artifact can only provide one initial elaboration
+    // profile for the whole target unit. With several independent targets the
+    // legacy concatenation order may compile some targets before a later
+    // liberal dependency, so caching those targets together can change which
+    // proof obligations are generated.
+    let has_multiple_targets = explicit.len() > 1;
+    let full_entries = order_source_entries(&sources)?;
+    let dep_entries = order_source_entries(&deps)?;
+    // Removing the target nodes before topological sorting can reorder
+    // independent prerequisites. That reordering is observable because
+    // `profile` directives are positional. Use the cached split only when the
+    // dependencies occupy exactly the same prefix they would occupy in the
+    // legacy concatenated compilation.
+    let deps_are_ordered_prefix = dep_entries.len() <= full_entries.len()
+        && full_entries[..dep_entries.len()] == dep_entries[..];
+    if deps.is_empty() || !use_build_cache || has_unnamed_explicit || has_multiple_targets || !deps_are_ordered_prefix {
+        let combined = full_entries
+            .iter()
+            .map(|(_, src, _)| src.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let module = rigor_front::compile_with(&combined, policy_name)?;
+        if use_build_cache {
+            store_build_cache_artifact(&combined, policy_name, &module.bundle_bytes);
+        }
+        return Ok(module);
+    }
+
+    let dep_combined = dep_entries
+        .iter()
+        .map(|(_, src, _)| src.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let target_combined = order_sources(&explicit)?;
+    let mut dep_roots = Vec::new();
+    let mut dep_challenges = Vec::new();
+    for (_, src, _) in &dep_entries {
+        let (roots, challenges) = roots_and_challenges_of(src);
+        dep_roots.extend(roots);
+        dep_challenges.extend(challenges);
+    }
+    let kernel = dependency_kernel_from_source(&dep_combined, policy_name)?;
+    let module = rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges, final_profile_strict(&dep_combined))?;
+    if use_build_cache {
+        let full_combined = order_sources(&sources)?;
+        store_build_cache_artifact(&full_combined, policy_name, &module.bundle_bytes);
+    }
+    Ok(module)
 }
 
 fn cmd_build(args: &Args) -> ExitCode {
     if args.positional.is_empty() {
         return err_exit(
-            "usage: rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P]",
+            "usage: rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P] [--no-build-cache]",
         );
     }
     let policy_name = args
@@ -332,7 +578,7 @@ fn cmd_build(args: &Args) -> ExitCode {
         .get("policy")
         .cloned()
         .unwrap_or_else(|| "constructive".into());
-    match compile_inputs(&args.positional, &policy_name) {
+    match compile_inputs(&args.positional, &policy_name, !args.switches.contains("no-build-cache")) {
         Ok(m) => {
             if let Some(out) = args.flags.get("o") {
                 if let Err(e) = write_out(Some(out), &m.bundle_bytes) {
@@ -412,7 +658,7 @@ fn receipts_exit(receipts: &[Receipt]) -> ExitCode {
 /// explicit `--challenge NAME` instead seals all theorem roots under that name.
 fn cmd_check(args: &Args) -> ExitCode {
     if args.positional.is_empty() {
-        return err_exit("usage: rigor check <file.rigor...> [--challenge NAME] [--policy P] [--workers N] [--cache DIR] [-o out.rigorb] [--receipt out.rigorr]");
+        return err_exit("usage: rigor check <file.rigor...> [--challenge NAME] [--policy P] [--workers N] [--cache DIR] [--no-build-cache] [-o out.rigorb] [--receipt out.rigorr]");
     }
     let policy = match policy_of(args) {
         Ok(p) => p,
@@ -423,7 +669,7 @@ fn cmd_check(args: &Args) -> ExitCode {
         .get("policy")
         .cloned()
         .unwrap_or_else(|| "constructive".into());
-    let m = match compile_inputs(&args.positional, &policy_name) {
+    let m = match compile_inputs(&args.positional, &policy_name, !args.switches.contains("no-build-cache")) {
         Ok(m) => m,
         Err(e) => return err_exit(e),
     };
@@ -781,7 +1027,7 @@ fn cmd_bench(args: &Args) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-const USAGE: &str = "rigor — the Rigor proof language (L36 profile)\n\nusage:\n  rigor check <file.rigor...> [--challenge NAME] [--policy P] [--workers N] [--cache DIR] [-o out.rigorb]\n  rigor machine            # agent-native JSONL proof session (alias: rigor ai)\n  rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P]\n  rigor seal <in.rigorb> [--name NAME] [--policy P] [-o out.rigorc]\n  rigor verify <bundle.rigorb> [--challenge c.rigorc] [--policy P] [--workers N] [--independent] [--cache DIR] [--receipt out.rigorr]\n  rigor explain <bundle.rigorb> [--receipt r.rigorr] [--assumptions] [--coercions]\n  rigor import <file.rigx> [-o out.rigorb] [--pin-override]\n  rigor export <bundle.rigorb> [-o out.rigx]\n  rigor diff <old.rigorb> <new.rigorb>\n  rigor bench [--json]\n";
+const USAGE: &str = "rigor — the Rigor proof language (L36 profile)\n\nusage:\n  rigor check <file.rigor...> [--challenge NAME] [--policy P] [--workers N] [--cache DIR] [--no-build-cache] [-o out.rigorb]\n  rigor machine            # agent-native JSONL proof session (alias: rigor ai)\n  rigor build <file.rigor...> [-o out.rigorb] [--challenge NAME] [--policy P] [--no-build-cache]\n  rigor seal <in.rigorb> [--name NAME] [--policy P] [-o out.rigorc]\n  rigor verify <bundle.rigorb> [--challenge c.rigorc] [--policy P] [--workers N] [--independent] [--cache DIR] [--receipt out.rigorr]\n  rigor explain <bundle.rigorb> [--receipt r.rigorr] [--assumptions] [--coercions]\n  rigor import <file.rigx> [-o out.rigorb] [--pin-override]\n  rigor export <bundle.rigorb> [-o out.rigx]\n  rigor diff <old.rigorb> <new.rigorb>\n  rigor bench [--json]\n";
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().collect();

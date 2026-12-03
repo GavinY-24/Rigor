@@ -120,12 +120,32 @@ pub fn compile(source: &str) -> Result<CompiledModule, String> {
 }
 
 pub fn compile_with(source: &str, challenge_policy: &str) -> Result<CompiledModule, String> {
+    compile_with_kernel(source, challenge_policy, bootstrap_kernel()?)
+}
+
+/// Compile source into an existing kernel environment. The environment must
+/// already contain every imported declaration; import items in the source are
+/// ignored by the elaborator.
+pub fn compile_with_kernel(source: &str, challenge_policy: &str, kernel: Kernel) -> Result<CompiledModule, String> {
+    compile_with_kernel_prelude(source, challenge_policy, kernel, Vec::new(), Vec::new(), true)
+}
+
+/// Compile into an existing kernel while preserving theorem roots and authored
+/// challenges already present in imported source modules.
+pub fn compile_with_kernel_prelude(
+    source: &str,
+    challenge_policy: &str,
+    kernel: Kernel,
+    initial_roots: Vec<String>,
+    initial_challenges: Vec<(String, Vec<String>)>,
+    initial_strict: bool,
+) -> Result<CompiledModule, String> {
     let decls = parse_source(source)?;
-    let kernel: Kernel = bootstrap_kernel()?;
     let mut elab = Elab::new(kernel);
+    elab.strict = initial_strict;
     let mut module_name = String::new();
-    let mut roots: Vec<String> = Vec::new();
-    let mut challenge_decls: Vec<(String, Vec<String>)> = Vec::new();
+    let mut roots: Vec<String> = initial_roots;
+    let mut challenge_decls: Vec<(String, Vec<String>)> = initial_challenges;
 
     for decl in &decls {
         match decl {

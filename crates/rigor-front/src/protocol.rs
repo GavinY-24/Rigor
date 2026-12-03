@@ -118,6 +118,7 @@ impl Session {
 
 pub struct Machine {
     session: Session,
+    initial_env_len: usize,
 }
 
 impl Default for Machine {
@@ -129,7 +130,13 @@ impl Default for Machine {
 impl Machine {
     pub fn new() -> Self {
         let kernel = bootstrap_kernel().expect("stdlib bootstrap");
+        Self::with_kernel(kernel)
+    }
+
+    pub fn with_kernel(kernel: rigor_kernel::Kernel) -> Self {
+        let initial_env_len = kernel.env.len();
         Machine {
+            initial_env_len,
             session: Session {
                 elab: Elab::new(kernel),
                 current: None,
@@ -142,6 +149,28 @@ impl Machine {
                 pending_roots: Vec::new(),
             },
         }
+    }
+
+    /// True before any proof/declaration activity. Import preloading may
+    /// replace the kernel only in this state; after user work exists, the
+    /// append-only environment must be preserved.
+    pub fn is_fresh(&self) -> bool {
+        self.session.elab.kernel.env.len() == self.initial_env_len
+            && self.session.current.is_none()
+            && self.session.states.is_empty()
+            && self.session.sealed.is_empty()
+            && self.session.pending_roots.is_empty()
+    }
+
+    /// Reset an unused machine with a preloaded kernel environment.
+    pub fn reset_with_kernel(&mut self, kernel: rigor_kernel::Kernel) {
+        *self = Self::with_kernel(kernel);
+    }
+
+    /// Error response preserving the machine's current immutable state and
+    /// visible goals. Used by transport-level preprocessing failures.
+    pub fn error_response(&self, msg: impl Into<String>) -> Response {
+        self.err(msg)
     }
 
     fn err(&self, msg: impl Into<String>) -> Response {
@@ -285,6 +314,9 @@ impl Machine {
                 };
                 let tac = match plugin.as_str() {
                     "poly" => Tactic::Solve(SolveKind::Poly),
+                    "rat" => Tactic::Solve(SolveKind::Rat),
+                    "z" => Tactic::Solve(SolveKind::Z),
+                    "real" => Tactic::Solve(SolveKind::Real),
                     "sat" => Tactic::Solve(SolveKind::Sat),
                     "farkas" => {
                         let mut mults = Vec::new();
