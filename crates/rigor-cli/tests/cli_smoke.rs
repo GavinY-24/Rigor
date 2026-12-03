@@ -1163,3 +1163,32 @@ theorem target_chosen : chosen = 1 := by\n  exact dep_chosen\n",
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn cached_import_preserves_liberal_profile() {
+    let dir = workdir("cache-liberal-profile");
+    fs::write(dir.join("liberal.rigor"), "module Demo.Liberal\nprofile liberal\n").unwrap();
+    fs::write(
+        dir.join("target.rigor"),
+        "module Demo.LibTarget\n\
+import Demo.Liberal\n\
+def ratio (given x y : Rat) : Rat := x / y\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", dir.join("cache"))
+        .args([
+            "build",
+            dir.join("target.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("target.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cached import reset liberal profile: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+

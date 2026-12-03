@@ -154,6 +154,16 @@ fn module_imports(src: &str) -> Vec<String> {
         .collect()
 }
 
+fn final_profile_strict(src: &str) -> bool {
+    let mut strict = true;
+    for decl in parsed_decls(src) {
+        if let rigor_front::SDecl::Profile { strict: value } = decl {
+            strict = value;
+        }
+    }
+    strict
+}
+
 fn roots_and_challenges_of(src: &str) -> (Vec<String>, Vec<(String, Vec<String>)>) {
     let mut roots = Vec::new();
     let mut challenges = Vec::new();
@@ -502,7 +512,7 @@ fn compile_inputs(
         dep_challenges.extend(challenges);
     }
     let kernel = dependency_kernel_from_source(&dep_combined, policy_name)?;
-    rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges)
+    rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges, final_profile_strict(&dep_combined))
 }
 
 fn cmd_build(args: &Args) -> ExitCode {

@@ -127,7 +127,7 @@ pub fn compile_with(source: &str, challenge_policy: &str) -> Result<CompiledModu
 /// already contain every imported declaration; import items in the source are
 /// ignored by the elaborator.
 pub fn compile_with_kernel(source: &str, challenge_policy: &str, kernel: Kernel) -> Result<CompiledModule, String> {
-    compile_with_kernel_prelude(source, challenge_policy, kernel, Vec::new(), Vec::new())
+    compile_with_kernel_prelude(source, challenge_policy, kernel, Vec::new(), Vec::new(), true)
 }
 
 /// Compile into an existing kernel while preserving theorem roots and authored
@@ -138,9 +138,11 @@ pub fn compile_with_kernel_prelude(
     kernel: Kernel,
     initial_roots: Vec<String>,
     initial_challenges: Vec<(String, Vec<String>)>,
+    initial_strict: bool,
 ) -> Result<CompiledModule, String> {
     let decls = parse_source(source)?;
     let mut elab = Elab::new(kernel);
+    elab.strict = initial_strict;
     let mut module_name = String::new();
     let mut roots: Vec<String> = initial_roots;
     let mut challenge_decls: Vec<(String, Vec<String>)> = initial_challenges;
