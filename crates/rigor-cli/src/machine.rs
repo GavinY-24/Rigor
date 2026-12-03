@@ -226,7 +226,8 @@ pub fn run() -> ExitCode {
         };
         if let Command::Open { source } = &cmd {
             if let Err(e) = prepare_machine_imports(&mut machine, source) {
-                let _ = writeln!(stdout, "{}", error_json(&e));
+                let resp = machine.error_response(&e);
+                let _ = writeln!(stdout, "{}", response_json(&resp, None, None, false));
                 let _ = stdout.flush();
                 continue;
             }

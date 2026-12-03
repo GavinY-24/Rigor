@@ -167,6 +167,12 @@ impl Machine {
         *self = Self::with_kernel(kernel);
     }
 
+    /// Error response preserving the machine's current immutable state and
+    /// visible goals. Used by transport-level preprocessing failures.
+    pub fn error_response(&self, msg: impl Into<String>) -> Response {
+        self.err(msg)
+    }
+
     fn err(&self, msg: impl Into<String>) -> Response {
         let state = self.current_state().ok();
         Response {
