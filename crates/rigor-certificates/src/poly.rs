@@ -240,20 +240,16 @@ fn symm(h: NExpr, a: NExpr, b: NExpr) -> NExpr {
     nat_symm(h, a, b)
 }
 fn congr_add_left(fixed: NExpr, h: NExpr, a: NExpr, b: NExpr) -> NExpr {
-    let f = NExpr::lam("__al", nat(), add(fixed.clone(), NExpr::var("__al")));
-    crate::stdlib::nat_congr(f, h, a, b)
+    lemma("Nat.add_congr_left", &[fixed, a, b, h])
 }
 fn congr_add_right(h: NExpr, fixed: NExpr, a: NExpr, b: NExpr) -> NExpr {
-    let f = NExpr::lam("__ar", nat(), add(NExpr::var("__ar"), fixed.clone()));
-    crate::stdlib::nat_congr(f, h, a, b)
+    lemma("Nat.add_congr_right", &[fixed, a, b, h])
 }
 fn congr_mul_left(fixed: NExpr, h: NExpr, a: NExpr, b: NExpr) -> NExpr {
-    let f = NExpr::lam("__ml", nat(), mul(fixed.clone(), NExpr::var("__ml")));
-    crate::stdlib::nat_congr(f, h, a, b)
+    lemma("Nat.mul_congr_left", &[fixed, a, b, h])
 }
 fn congr_mul_right(h: NExpr, fixed: NExpr, a: NExpr, b: NExpr) -> NExpr {
-    let f = NExpr::lam("__mr", nat(), mul(NExpr::var("__mr"), fixed.clone()));
-    crate::stdlib::nat_congr(f, h, a, b)
+    lemma("Nat.mul_congr_right", &[fixed, a, b, h])
 }
 
 /// Correct chain builder: proofs[i] : exprs[i] = exprs[i+1].
@@ -1445,6 +1441,40 @@ pub fn register_mul_lemmas(k: &mut Kernel) -> Result<(), String> {
             &[motive, base, step, target],
         )
     };
+
+    // Specialized congruence lemmas keep generated normalization proofs in
+    // reduced form; repeated use of the dependent `congrArg` motive otherwise
+    // leaves large beta-redexes in inferred equality endpoints.
+    for (name, is_add, fixed_left) in [
+        ("Nat.add_congr_left", true, true),
+        ("Nat.add_congr_right", true, false),
+        ("Nat.mul_congr_left", false, true),
+        ("Nat.mul_congr_right", false, false),
+    ] {
+        let lhs_op = |x: NExpr, y: NExpr| if is_add { add(x, y) } else { mulf(x, y) };
+        let body_eq = |x: NExpr, y: NExpr| {
+            let l = if fixed_left { lhs_op(sv("fixed"), x.clone()) } else { lhs_op(x.clone(), sv("fixed")) };
+            let r = if fixed_left { lhs_op(sv("fixed"), y.clone()) } else { lhs_op(y.clone(), sv("fixed")) };
+            seq(snat(), l, r)
+        };
+        let ty = spi(
+            "fixed",
+            snat(),
+            spi("a", snat(), spi("b", snat(), spi("h", seq(snat(), sv("a"), sv("b")), body_eq(sv("a"), sv("b"))))),
+        );
+        let xm = format!("{}_x", name);
+        let f = slam(
+            &xm,
+            snat(),
+            if fixed_left { lhs_op(sv("fixed"), sv(&xm)) } else { lhs_op(sv(&xm), sv("fixed")) },
+        );
+        let val = slam(
+            "fixed",
+            snat(),
+            slam("a", snat(), slam("b", snat(), slam("h", seq(snat(), sv("a"), sv("b")), crate::stdlib::nat_congr(f, sv("h"), sv("a"), sv("b"))))),
+        );
+        add_thm(k, name, ty, val)?;
+    }
 
     // mul_succ : ∀ a b, Eq (a * succ b) (a + a * b)
     {
