@@ -5,6 +5,10 @@ def Real.lt (given x y : Real) : Prop := (Exists Rat (fun (eps : Rat) => (And (R
 
 def Real.le (given x y : Real) : Prop := (Or (Real.lt x y) (Real.eq x y))
 
+def Real.pos (given x : Real) : Prop := Real.lt Real.zero x
+
+def Real.nonneg (given x : Real) : Prop := Real.le Real.zero x
+
 theorem real_zero_lt_one : Real.lt Real.zero Real.one := by
   have hvone : Rat.valid Rat.one := Nat.le.refl 1
   have hvh : Rat.valid (rat_half Rat.one) := rat_half_valid Rat.one hvone
@@ -47,9 +51,51 @@ theorem real_zero_lt_ofRat (given q : Rat) (given hq : Rat.valid q) : Rat.lt Rat
   have hall : (And (Rat.valid (rat_half q)) (And (Rat.lt Rat.zero (rat_half q)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half q)) (((Real.ofRat q hq).seq) n))))))) := And.intro (Rat.valid (rat_half q)) (And (Rat.lt Rat.zero (rat_half q)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half q)) (((Real.ofRat q hq).seq) n)))))) hvh hinner
   exact Exists.intro Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) eps) (((Real.ofRat q hq).seq) n)))))))) (rat_half q) hall
 
+
+
+theorem real_le_of_eq (given x y : Real) : Real.eq x y -> Real.le x y := by
+  intro h
+  exact Or.inr (Real.lt x y) (Real.eq x y) h
+
 theorem real_le_of_lt (given x y : Real) : Real.lt x y -> Real.le x y := by
   intro h
   exact Or.inl (Real.lt x y) (Real.eq x y) h
+
+theorem real_zero_le_ofRat (given q : Rat) (given hq : Rat.valid q) : Rat.lt Rat.zero q -> Real.nonneg (Real.ofRat q hq) := by
+  intro h
+  exact real_le_of_lt Real.zero (Real.ofRat q hq) (real_zero_lt_ofRat q hq h)
+
+theorem real_lt_add_right (given x y z : Real) : Real.lt x y -> Real.lt (Real.add x z) (Real.add y z) := by
+  intro hxy
+  have hxye : (Exists Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) eps) ((y.seq) n))))))))) := hxy
+  cases hxye
+  case intro
+    cases h
+    case intro
+      cases right
+      case intro
+        cases right'1
+        case intro
+          have hbound : forall (n : Nat), Nat.le w'1 n -> Rat.lt (Rat.add (Rat.add ((x.seq) n) ((z.seq) n)) w) (Rat.add ((y.seq) n) ((z.seq) n)) := by
+            intro n
+            intro hn
+            have hsep0 : Rat.lt (Rat.add ((x.seq) n) w) ((y.seq) n) := h'1 n hn
+            have hvxn : Rat.valid ((x.seq) n) := x.valid n
+            have hvyn : Rat.valid ((y.seq) n) := y.valid n
+            have hvzn : Rat.valid ((z.seq) n) := z.valid n
+            have hvxw : Rat.valid (Rat.add ((x.seq) n) w) := Rat.add_valid ((x.seq) n) w hvxn left
+            have hxyzw0 : Rat.lt (Rat.add (Rat.add ((x.seq) n) w) ((z.seq) n)) (Rat.add ((y.seq) n) ((z.seq) n)) := rat_lt_le_add_valid (Rat.add ((x.seq) n) w) ((y.seq) n) ((z.seq) n) ((z.seq) n) hvxw hvyn hvzn hvzn hsep0 (Rat.le_refl ((z.seq) n))
+            have hrew : Rat.eqv (Rat.add (Rat.add ((x.seq) n) w) ((z.seq) n)) (Rat.add (Rat.add ((x.seq) n) ((z.seq) n)) w) := by
+              solve rat
+            have hvxz : Rat.valid (Rat.add ((x.seq) n) ((z.seq) n)) := Rat.add_valid ((x.seq) n) ((z.seq) n) hvxn hvzn
+            have hvtarget : Rat.valid (Rat.add (Rat.add ((x.seq) n) ((z.seq) n)) w) := Rat.add_valid (Rat.add ((x.seq) n) ((z.seq) n)) w hvxz left
+            have hvleft : Rat.valid (Rat.add (Rat.add ((x.seq) n) w) ((z.seq) n)) := Rat.add_valid (Rat.add ((x.seq) n) w) ((z.seq) n) hvxw hvzn
+            have hvrightside : Rat.valid (Rat.add ((y.seq) n) ((z.seq) n)) := Rat.add_valid ((y.seq) n) ((z.seq) n) hvyn hvzn
+            exact rat_lt_eqv_congr_left (Rat.add (Rat.add ((x.seq) n) w) ((z.seq) n)) (Rat.add (Rat.add ((x.seq) n) ((z.seq) n)) w) (Rat.add ((y.seq) n) ((z.seq) n)) hvleft hvtarget hvrightside hrew hxyzw0
+          have hsep : (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n))))) := Exists.intro Nat (fun (n0 : Nat) => forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n)) w'1 hbound
+          have hinner : (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n)))))) := And.intro (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n))))) left'1 hsep
+          have hall : (And (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n))))))) := And.intro (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n)))))) left hinner
+          exact Exists.intro Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) eps) (((Real.add y z).seq) n)))))))) w hall
 
 theorem real_le_refl (given x : Real) : Real.le x x := by
   exact Or.inr (Real.lt x x) (Real.eq x x) (real_eq_refl x)

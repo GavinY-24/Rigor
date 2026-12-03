@@ -10,3 +10,7 @@ theorem real_zero_le_one_example : Real.le Real.zero Real.one := by
 theorem real_zero_lt_ofrat_example (given q : Rat) (given hq : Rat.valid q) : Rat.lt Rat.zero q -> Real.lt Real.zero (Real.ofRat q hq) := by
   intro h
   exact real_zero_lt_ofRat q hq h
+
+theorem real_lt_add_right_example (given x y z : Real) : Real.lt x y -> Real.lt (Real.add x z) (Real.add y z) := by
+  intro h
+  exact real_lt_add_right x y z h
