@@ -79,6 +79,22 @@ fn poly_identity_three_factor_comm() {
 }
 
 #[test]
+fn poly_identity_four_factor_regroup() {
+    let mut k = bootstrap_kernel().expect("bootstrap");
+    let v = |i| PolyExpr::var(i);
+    let lhs = PolyExpr::mul(PolyExpr::mul(v(0), v(1)), PolyExpr::mul(v(2), v(3)));
+    let rhs = PolyExpr::mul(v(0), PolyExpr::mul(v(1), PolyExpr::mul(v(2), v(3))));
+    let vars = vec!["a".to_string(), "b".to_string(), "c".to_string(), "d".to_string()];
+    let proof = poly_identity_proof(&lhs, &rhs, &vars).expect("build");
+    let ty = stdlib::eq(
+        stdlib::nat(),
+        rigor_certificates::poly::poly_to_nexpr(&lhs, &vars),
+        rigor_certificates::poly::poly_to_nexpr(&rhs, &vars),
+    );
+    check_proof(&mut k, &ty, &proof, &["a", "b", "c", "d"]);
+}
+
+#[test]
 fn poly_identity_cube_and_scale() {
     // Like-term collection in a cube, and scaling a sum by a coefficient
     // above 1. Both are routine for a ring tactic; the merge walk used to
