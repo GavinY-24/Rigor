@@ -71,7 +71,11 @@ fn parse_args(rest: &[String]) -> Args {
     while i < rest.len() {
         let s = &rest[i];
         if let Some(f) = s.strip_prefix("--") {
-            if i + 1 < rest.len() && !rest[i + 1].starts_with("--") {
+            let is_switch = matches!(
+                f,
+                "assumptions" | "coercions" | "help" | "independent" | "json" | "no-build-cache" | "pin-override"
+            );
+            if !is_switch && i + 1 < rest.len() && !rest[i + 1].starts_with("--") {
                 a.flags.insert(f.to_string(), rest[i + 1].clone());
                 i += 2;
             } else {
@@ -148,6 +152,19 @@ fn module_imports(src: &str) -> Vec<String> {
             _ => Vec::new(),
         })
         .collect()
+}
+
+fn roots_and_challenges_of(src: &str) -> (Vec<String>, Vec<(String, Vec<String>)>) {
+    let mut roots = Vec::new();
+    let mut challenges = Vec::new();
+    for decl in parsed_decls(src) {
+        match decl {
+            rigor_front::SDecl::Theorem { name, .. } => roots.push(name),
+            rigor_front::SDecl::Challenge { name, roots } => challenges.push((name, roots)),
+            _ => {}
+        }
+    }
+    (roots, challenges)
 }
 
 /// Order module sources so that imports come before importers, then
@@ -388,6 +405,7 @@ fn acquire_build_cache_lock(cache_dir: &std::path::Path, key: &str) -> Option<Bu
                 let _ = writeln!(f, "{}", std::process::id());
                 return Some(BuildCacheLock { path });
             }
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return None,
             Err(_) => {
                 let stale = std::fs::metadata(&path)
                     .and_then(|m| m.modified())
@@ -442,8 +460,27 @@ fn compile_inputs(
     use_build_cache: bool,
 ) -> Result<rigor_front::CompiledModule, String> {
     let sources = load_sources_with_imports(files)?;
-    let explicit: Vec<(String, String, bool)> = sources.iter().filter(|s| s.2).cloned().collect();
-    let deps: Vec<(String, String, bool)> = sources.iter().filter(|s| !s.2).cloned().collect();
+    // A supplied module can still be a prerequisite of an auto-loaded import
+    // (for example an explicit NatOrder beside an example that auto-loads
+    // RatOrder). Such supplied modules must be inside the cached dependency
+    // environment rather than withheld until the target compilation unit.
+    let mut imported_modules: std::collections::HashSet<String> = Default::default();
+    for (_, src, _) in &sources {
+        imported_modules.extend(module_imports(src));
+    }
+    let is_prerequisite = |src: &str, explicit: bool| {
+        explicit && imported_modules.contains(&module_of(src))
+    };
+    let explicit: Vec<(String, String, bool)> = sources
+        .iter()
+        .filter(|s| s.2 && !is_prerequisite(&s.1, s.2))
+        .cloned()
+        .collect();
+    let deps: Vec<(String, String, bool)> = sources
+        .iter()
+        .filter(|s| !s.2 || is_prerequisite(&s.1, s.2))
+        .cloned()
+        .collect();
     if deps.is_empty() || !use_build_cache {
         let combined = order_sources(&sources)?;
         return rigor_front::compile_with(&combined, policy_name);
@@ -451,8 +488,15 @@ fn compile_inputs(
 
     let dep_combined = order_sources(&deps)?;
     let target_combined = order_sources(&explicit)?;
+    let mut dep_roots = Vec::new();
+    let mut dep_challenges = Vec::new();
+    for (_, src, _) in &deps {
+        let (roots, challenges) = roots_and_challenges_of(src);
+        dep_roots.extend(roots);
+        dep_challenges.extend(challenges);
+    }
     let kernel = dependency_kernel_from_source(&dep_combined, policy_name)?;
-    rigor_front::compile_with_kernel(&target_combined, policy_name, kernel)
+    rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges)
 }
 
 fn cmd_build(args: &Args) -> ExitCode {

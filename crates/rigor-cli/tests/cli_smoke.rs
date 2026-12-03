@@ -1012,3 +1012,117 @@ theorem uses_import (given a b : Nat) (assuming h : Nat.le a b) : Nat.le (a + 0)
     assert!(lines[2].contains("\"ok\":true"), "seal response: {}", lines[2]);
     assert!(lines[2].contains("\"sealed\""), "seal response: {}", lines[2]);
 }
+
+#[test]
+fn cached_build_includes_supplied_prerequisites_and_import_roots() {
+    let dir = workdir("cache-prereqs");
+    let cache = dir.join("cache");
+    fs::write(
+        dir.join("base.rigor"),
+        "module Demo.Base\n\
+theorem base_add_comm (given x y : Nat) : x + y = y + x := by\n  solve poly\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("middle.rigor"),
+        "module Demo.Middle\n\
+import Demo.Base\n\
+theorem middle_add_comm (given x y : Nat) : x + y = y + x := by\n  exact base_add_comm x y\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("target.rigor"),
+        "module Demo.Target\n\
+import Demo.Middle\n\
+theorem target_add_comm (given x y : Nat) : x + y = y + x := by\n  exact middle_add_comm x y\n",
+    )
+    .unwrap();
+    let cached_bundle = dir.join("target-cached.rigorb");
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", &cache)
+        .args([
+            "build",
+            dir.join("base.rigor").to_str().unwrap(),
+            dir.join("target.rigor").to_str().unwrap(),
+            "-o",
+            cached_bundle.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cached supplied prerequisite build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let bundle = dir.join("target.rigorb");
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", &cache)
+        .args([
+            "build",
+            dir.join("base.rigor").to_str().unwrap(),
+            dir.join("target.rigor").to_str().unwrap(),
+            "--no-build-cache",
+            "-o",
+            bundle.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "--no-build-cache build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(bundle.exists(), "output path was swallowed by flag parsing");
+
+    fs::write(
+        dir.join("entry.rigor"),
+        "module Demo.Entry\nimport Demo.Middle\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", &cache)
+        .args(["check", dir.join("entry.rigor").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "import-only check did not retain imported roots/challenges: stdout {} stderr {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn machine_import_error_preserves_active_goal() {
+    let first = "theorem simple_goal (given n : Nat) : n + 0 = n := by\n  exact n\n";
+    let second = "module NeedsMissing\nimport Demo.DoesNotExist\ntheorem other (given n : Nat) : n + 0 = n := by\n  exact n\n";
+    let input = format!(
+        "{{\"op\":\"open\",\"source\":{}}}\n{{\"op\":\"open\",\"source\":{}}}\n{{\"op\":\"quit\"}}\n",
+        json_string(first),
+        json_string(second)
+    );
+    let mut child = rigor()
+        .arg("machine")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "machine failed: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "unexpected responses: {stdout}");
+    assert!(lines[1].contains("\"ok\":false"), "second open must fail: {}", lines[1]);
+    assert!(!lines[1].contains("\"state_id\":\"\""), "failure lost prior state id: {}", lines[1]);
+    assert!(lines[1].contains("\"tag\":\"main\""), "failure hid active goals: {}", lines[1]);
+}
