@@ -327,6 +327,48 @@ fn rat_order_library_builds_and_verifies_independently() {
 
 #[test]
 fn real_order_example_builds_and_verifies_independently() {
+    let dir = workdir("real-order");
+    let bundle = dir.join("real_order.rigorb");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/real_order.rigor"
+    );
+    let out = rigor()
+        .args(["build", source, "-o", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = rigor()
+        .args(["verify", bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let checker = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ref_checker/rigor_check.py"
+    );
+    let out = Command::new("python3")
+        .args([checker, bundle.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "independent checker failed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 
 #[test]
 fn complex_example_builds_and_verifies_independently() {
