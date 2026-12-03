@@ -134,37 +134,52 @@ it and reports the assumption.
 
 ## Analysis foundation
 
-The bootstrap library now contains the first checked step toward real and
-complex analysis. `Real` is a bundled Cauchy sequence of rational
-representatives together with proofs that every denominator is positive and
-that the sequence is Cauchy; `Real.eq` is eventual closeness of
-representatives. The library proves the Cauchy/validity obligations for the
-zero and one constant sequences and proves `Real.eq Real.zero Real.zero`.
-`Complex` is an ordered pair of reals, with checked `Complex.zero` and
-`Complex.i` constants.
+Rigor now has a small but genuinely kernel-checked constructive analysis
+core. `Real` is a bundled Cauchy sequence of rational representatives with
+validity and Cauchy proofs; `Real.eq` is eventual closeness. The standard
+library constructively proves Cauchy closure under addition, negation, and
+multiplication, then packages those operations as `Real.add`, `Real.neg`, and
+`Real.mul`. It also proves the real commutative-ring laws, congruence of the
+operations, rational embedding through `Real.ofRat`, and the first ordering
+facts (`Real.lt`, `Real.le`, and `0 < 1`).
 
-The source standard library now includes independently replayed ordered
-arithmetic: natural truncated subtraction and distance laws, integer
-absolute-value triangle/scaling laws, monotone scaling of integer order, and
-the rational triangle inequality (`stdlib/rat_order.rigor`). Addition,
-multiplication, limits, and completeness still need their Cauchy-sequence
-correctness proofs.
+`Complex` is a pair of reals with constructive addition, subtraction,
+multiplication, setoid equality, additive group laws, multiplication
+commutativity, zero, and one-sided multiplicative identity. This is not yet a
+complex-analysis library: inversion/division for nonzero reals, order
+transitivity, limits, completeness, continuity, derivatives, integrals, and
+power series are still missing.
 
-Rational arithmetic now uses a raw pair-of-naturals integer representation
-(`Z`) chosen for automation rather than sign-case proof scripts. The
+Rational arithmetic uses a raw pair-of-naturals integer representation (`Z`)
+chosen for automation rather than sign-case proof scripts. The
 proof-producing `solve z` and `solve rat` tactics handle open integer/rational
-semiring identities
-over `+`, `-`, and `*` stated with `Rat.eqv`, including inversion/division
-by nonzero closed rational terms; unlike an oracle, it returns a
-kernel-checkable proof term whose arithmetic obligations are discharged by the
-existing commutative-semiring normalizer.
+semiring identities over `+`, `-`, and `*` stated with `Rat.eqv`, including
+inversion/division by nonzero closed rational terms. `solve real` automates
+open Cauchy-real ring identities by reducing them pointwise to rational
+certificates; unlike an oracle, it returns a kernel-checkable proof term.
+
+```rigor
+theorem real_distrib_test (given x y z : Real) :
+  Real.eq (Real.mul x (Real.add y z))
+          (Real.add (Real.mul x y) (Real.mul x z)) := by
+  solve real
+```
+
+The solver is useful but not yet mature: very high-degree pointwise
+encodings can exceed or expose gaps in the underlying semiring proof
+normalizer, and interactive machine sessions do not yet load filesystem
+imports automatically.
 
 ## Lightweightness snapshot
 
-On this checkout the stripped release `rigor` binary is about 3.0 MiB.
+On this checkout the stripped release `rigor` binary is about 2.9 MiB.
 Building `stdlib/rat_order.rigor` (including its natural-number dependency,
 181 kernel declarations and 39 proof tickets) takes about 0.26s, and
 independent Python replay verification takes about 0.12s on the session VM.
+The much larger real-ordering example verifies in Rust in about 4.8s
+(3.59M kernel steps, 6.08MB bundle) and independently replays in Python in
+about 42s/274MB. These numbers are a scalability baseline, not a claim of
+parity with Lean.
 
 
 ## Conformance
