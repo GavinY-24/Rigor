@@ -66,8 +66,9 @@ when the bundle or challenge file itself is the desired artifact.
 
 Surface files name their dependencies with `import`. `rigor build` and
 `rigor check` resolve missing `Rigor.*` imports from `stdlib/`, order
-dependencies before importers, and compile them as one unit because declaration
-names are global.
+dependencies before importers, and compile them as one logical unit because
+declaration names are global. Content-addressed dependency environments are
+reused when that compilation model allows it.
 
 ## Agent-first proving
 
@@ -107,6 +108,11 @@ Minimal session:
 {"op":"seal","verify":true,"path":"zero_add.rigorb","include_bundle":false}
 {"op":"quit"}
 ```
+
+Machine `open` sources can use filesystem `import` declarations. On the first
+open of a session they are preloaded through the same dependency cache; because
+the kernel environment is append-only, later opens cannot add a new import
+closure retroactively.
 
 A dependency-free Python client is available at `agent/rigor_machine.py`;
 `examples/agent_zero_add.py` demonstrates open → suggested tactic → verified
