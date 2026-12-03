@@ -1126,3 +1126,40 @@ fn machine_import_error_preserves_active_goal() {
     assert!(!lines[1].contains("\"state_id\":\"\""), "failure lost prior state id: {}", lines[1]);
     assert!(lines[1].contains("\"tag\":\"main\""), "failure hid active goals: {}", lines[1]);
 }
+
+#[test]
+fn cached_build_preserves_unnamed_input_globals() {
+    let dir = workdir("cache-unnamed-globals");
+    fs::write(dir.join("prefix.rigor"), "def chosen : Nat := 1\n").unwrap();
+    fs::write(
+        dir.join("dep.rigor"),
+        "module Demo.Dep\n\
+theorem dep_chosen : chosen = 1 := by\n  trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("target.rigor"),
+        "module Demo.Target\n\
+import Demo.Dep\n\
+theorem target_chosen : chosen = 1 := by\n  exact dep_chosen\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", dir.join("cache"))
+        .args([
+            "build",
+            dir.join("prefix.rigor").to_str().unwrap(),
+            dir.join("target.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("target.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cached-input compile lost unnamed globals: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+

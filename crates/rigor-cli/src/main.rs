@@ -481,7 +481,13 @@ fn compile_inputs(
         .filter(|s| !s.2 || is_prerequisite(&s.1, s.2))
         .cloned()
         .collect();
-    if deps.is_empty() || !use_build_cache {
+    // Unnamed inputs cannot declare their own dependencies, but earlier ones
+    // still contribute globals to later auto-loaded modules in the legacy
+    // concatenation semantics. Dependency artifacts cannot represent that
+    // cross-input coupling, so preserve correctness by using the concatenated
+    // path whenever such an input is present.
+    let has_unnamed_explicit = sources.iter().any(|s| s.2 && module_of(&s.1).is_empty());
+    if deps.is_empty() || !use_build_cache || has_unnamed_explicit {
         let combined = order_sources(&sources)?;
         return rigor_front::compile_with(&combined, policy_name);
     }
