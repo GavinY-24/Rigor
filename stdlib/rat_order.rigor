@@ -226,6 +226,7 @@ theorem rat_le_lt_trans_valid (given x y z : Rat) : Rat.valid x -> Rat.valid y -
   exact z_rat_le_lt_trans_core x.num y.num z.num x.den y.den z.den hvx hvy hvz hi1 hi2
 
 
+
 theorem rat_lt_eqv_congr_right (given x y z : Rat) : Rat.valid x -> Rat.valid y -> Rat.valid z -> Rat.eqv y z -> Rat.lt x y -> Rat.lt x z := by
   intro hvx
   intro hvy
@@ -400,6 +401,33 @@ theorem rat_le_add_nonneg_left (given a b : Rat) : Rat.valid a -> Rat.valid b ->
   have hvzb : Rat.valid (Rat.add Rat.zero b) := Rat.add_valid Rat.zero b hvzero hvb
   have hvab : Rat.valid (Rat.add a b) := Rat.add_valid a b hva hvb
   exact rat_le_eqv_congr_left (Rat.add Rat.zero b) b (Rat.add a b) hvzb hvb hvab hz hadd
+
+theorem rat_lt_add_pos_right (given a eps : Rat) : Rat.valid a -> Rat.valid eps -> Rat.lt Rat.zero eps -> Rat.lt a (Rat.add a eps) := by
+  intro hva
+  intro hve
+  intro hepos
+  have hvzero : Rat.valid Rat.zero := Nat.le.refl 1
+  have hvza : Rat.valid (Rat.add Rat.zero a) := Rat.add_valid Rat.zero a hvzero hva
+  have hvea : Rat.valid (Rat.add eps a) := Rat.add_valid eps a hve hva
+  have hvae : Rat.valid (Rat.add a eps) := Rat.add_valid a eps hva hve
+  have hale : Rat.le a a := Rat.le_refl a
+  have hbase : Rat.lt (Rat.add Rat.zero a) (Rat.add eps a) := rat_lt_le_add_valid Rat.zero eps a a hvzero hve hva hva hepos hale
+  have hz : Rat.eqv (Rat.add Rat.zero a) a := by
+    solve rat
+  have hleft : Rat.lt a (Rat.add eps a) := rat_lt_eqv_congr_left (Rat.add Rat.zero a) a (Rat.add eps a) hvza hva hvea hz hbase
+  have hcomm : Rat.eqv (Rat.add eps a) (Rat.add a eps) := by
+    solve rat
+  exact rat_lt_eqv_congr_right a (Rat.add eps a) (Rat.add a eps) hva hvea hvae hcomm hleft
+
+theorem rat_lt_cancel_pos_right (given a eps b : Rat) : Rat.valid a -> Rat.valid eps -> Rat.valid b -> Rat.lt Rat.zero eps -> Rat.lt (Rat.add a eps) b -> Rat.lt a b := by
+  intro hva
+  intro hve
+  intro hvb
+  intro hepos
+  intro hlt
+  have hvae : Rat.valid (Rat.add a eps) := Rat.add_valid a eps hva hve
+  have hinc : Rat.lt a (Rat.add a eps) := rat_lt_add_pos_right a eps hva hve hepos
+  exact rat_lt_trans_valid a (Rat.add a eps) b hva hvae hvb hinc hlt
 
 theorem rat_abs_add_one_pos (given a : Rat) : Rat.valid a -> Rat.lt Rat.zero (Rat.add (Rat.abs a) Rat.one) := by
   intro hva
