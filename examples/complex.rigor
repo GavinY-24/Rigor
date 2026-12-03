@@ -15,3 +15,9 @@ theorem complex_mul_assoc_example (given x y z : Complex) : Complex.eq (Complex.
 
 theorem complex_mul_add_left_example (given x y z : Complex) : Complex.eq (Complex.mul x (Complex.add y z)) (Complex.add (Complex.mul x y) (Complex.mul x z)) := by
   exact complex_mul_add_left x y z
+
+theorem complex_mul_one_left_example (given z : Complex) : Complex.eq (Complex.mul Complex.one z) z := by
+  exact complex_mul_one_left z
+
+theorem complex_add_mul_right_example (given x y z : Complex) : Complex.eq (Complex.mul (Complex.add x y) z) (Complex.add (Complex.mul x z) (Complex.mul y z)) := by
+  exact complex_add_mul_right x y z

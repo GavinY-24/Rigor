@@ -126,3 +126,76 @@ theorem complex_mul_add_left (given x y z : Complex) : Complex.eq (Complex.mul x
   have hmidim : Real.eq ((Complex.mul x (Complex.add y z))).im (Real.add (Real.add (Real.mul x.re y.im) (Real.mul x.im y.re)) (Real.add (Real.mul x.re z.im) (Real.mul x.im z.re))) := real_eq_trans ((Complex.mul x (Complex.add y z))).im (Real.add (Real.mul x.re (Real.add y.im z.im)) (Real.mul x.im (Real.add y.re z.re))) (Real.add (Real.add (Real.mul x.re y.im) (Real.mul x.im y.re)) (Real.add (Real.mul x.re z.im) (Real.mul x.im z.re))) hlim hringim
   have him : Real.eq ((Complex.mul x (Complex.add y z))).im ((Complex.add (Complex.mul x y) (Complex.mul x z))).im := real_eq_trans ((Complex.mul x (Complex.add y z))).im (Real.add (Real.add (Real.mul x.re y.im) (Real.mul x.im y.re)) (Real.add (Real.mul x.re z.im) (Real.mul x.im z.re))) ((Complex.add (Complex.mul x y) (Complex.mul x z))).im hmidim hrim
   exact And.intro (Real.eq ((Complex.mul x (Complex.add y z))).re ((Complex.add (Complex.mul x y) (Complex.mul x z))).re) (Real.eq ((Complex.mul x (Complex.add y z))).im ((Complex.add (Complex.mul x y) (Complex.mul x z))).im) hre him
+
+
+theorem complex_eq_refl (given z : Complex) : Complex.eq z z := by
+  exact And.intro (Real.eq z.re z.re) (Real.eq z.im z.im) (real_eq_refl z.re) (real_eq_refl z.im)
+
+theorem complex_eq_symm (given z w : Complex) : Complex.eq z w -> Complex.eq w z := by
+  intro h
+  have hp : And (Real.eq z.re w.re) (Real.eq z.im w.im) := h
+  cases hp
+  case intro
+    exact And.intro (Real.eq w.re z.re) (Real.eq w.im z.im) (real_eq_symm z.re w.re left) (real_eq_symm z.im w.im right)
+
+theorem complex_eq_trans (given x y z : Complex) : Complex.eq x y -> Complex.eq y z -> Complex.eq x z := by
+  intro hxy
+  intro hyz
+  have hxyp : And (Real.eq x.re y.re) (Real.eq x.im y.im) := hxy
+  cases hxyp
+  case intro
+    have hyzp : And (Real.eq y.re z.re) (Real.eq y.im z.im) := hyz
+    cases hyzp
+    case intro
+      have hre : Real.eq x.re z.re := real_eq_trans x.re y.re z.re left left'1
+      have him : Real.eq x.im z.im := real_eq_trans x.im y.im z.im right right'1
+      exact And.intro (Real.eq x.re z.re) (Real.eq x.im z.im) hre him
+
+theorem complex_add_congr (given x1 x2 y1 y2 : Complex) : Complex.eq x1 x2 -> Complex.eq y1 y2 -> Complex.eq (Complex.add x1 y1) (Complex.add x2 y2) := by
+  intro hx
+  intro hy
+  have hxp : And (Real.eq x1.re x2.re) (Real.eq x1.im x2.im) := hx
+  cases hxp
+  case intro
+    have hyp : And (Real.eq y1.re y2.re) (Real.eq y1.im y2.im) := hy
+    cases hyp
+    case intro
+      have hre : Real.eq (Real.add x1.re y1.re) (Real.add x2.re y2.re) := real_add_congr x1.re x2.re y1.re y2.re left left'1
+      have him : Real.eq (Real.add x1.im y1.im) (Real.add x2.im y2.im) := real_add_congr x1.im x2.im y1.im y2.im right right'1
+      exact And.intro (Real.eq (Real.add x1.re y1.re) (Real.add x2.re y2.re)) (Real.eq (Real.add x1.im y1.im) (Real.add x2.im y2.im)) hre him
+
+theorem complex_mul_congr (given x1 x2 y1 y2 : Complex) : Complex.eq x1 x2 -> Complex.eq y1 y2 -> Complex.eq (Complex.mul x1 y1) (Complex.mul x2 y2) := by
+  intro hx
+  intro hy
+  have hxp : And (Real.eq x1.re x2.re) (Real.eq x1.im x2.im) := hx
+  cases hxp
+  case intro
+    have hyp : And (Real.eq y1.re y2.re) (Real.eq y1.im y2.im) := hy
+    cases hyp
+    case intro
+      have hre1 : Real.eq (Real.mul x1.re y1.re) (Real.mul x2.re y2.re) := real_mul_congr x1.re x2.re y1.re y2.re left left'1
+      have hre2 : Real.eq (Real.mul x1.im y1.im) (Real.mul x2.im y2.im) := real_mul_congr x1.im x2.im y1.im y2.im right right'1
+      have hre : Real.eq (Real.sub (Real.mul x1.re y1.re) (Real.mul x1.im y1.im)) (Real.sub (Real.mul x2.re y2.re) (Real.mul x2.im y2.im)) := real_sub_congr (Real.mul x1.re y1.re) (Real.mul x2.re y2.re) (Real.mul x1.im y1.im) (Real.mul x2.im y2.im) hre1 hre2
+      have him1 : Real.eq (Real.mul x1.re y1.im) (Real.mul x2.re y2.im) := real_mul_congr x1.re x2.re y1.im y2.im left right'1
+      have him2 : Real.eq (Real.mul x1.im y1.re) (Real.mul x2.im y2.re) := real_mul_congr x1.im x2.im y1.re y2.re right left'1
+      have him : Real.eq (Real.add (Real.mul x1.re y1.im) (Real.mul x1.im y1.re)) (Real.add (Real.mul x2.re y2.im) (Real.mul x2.im y2.re)) := real_add_congr (Real.mul x1.re y1.im) (Real.mul x2.re y2.im) (Real.mul x1.im y1.re) (Real.mul x2.im y2.re) him1 him2
+      exact And.intro (Real.eq (Real.sub (Real.mul x1.re y1.re) (Real.mul x1.im y1.im)) (Real.sub (Real.mul x2.re y2.re) (Real.mul x2.im y2.im))) (Real.eq (Real.add (Real.mul x1.re y1.im) (Real.mul x1.im y1.re)) (Real.add (Real.mul x2.re y2.im) (Real.mul x2.im y2.re))) hre him
+
+theorem complex_mul_one_left (given z : Complex) : Complex.eq (Complex.mul Complex.one z) z := by
+  have hcomm : Complex.eq (Complex.mul Complex.one z) (Complex.mul z Complex.one) := complex_mul_comm Complex.one z
+  have hid : Complex.eq (Complex.mul z Complex.one) z := complex_mul_one_right z
+  exact complex_eq_trans (Complex.mul Complex.one z) (Complex.mul z Complex.one) z hcomm hid
+
+theorem complex_mul_zero_left (given z : Complex) : Complex.eq (Complex.mul Complex.zero z) Complex.zero := by
+  have hcomm : Complex.eq (Complex.mul Complex.zero z) (Complex.mul z Complex.zero) := complex_mul_comm Complex.zero z
+  have hzero : Complex.eq (Complex.mul z Complex.zero) Complex.zero := complex_mul_zero_right z
+  exact complex_eq_trans (Complex.mul Complex.zero z) (Complex.mul z Complex.zero) Complex.zero hcomm hzero
+
+theorem complex_add_mul_right (given x y z : Complex) : Complex.eq (Complex.mul (Complex.add x y) z) (Complex.add (Complex.mul x z) (Complex.mul y z)) := by
+  have hcomm : Complex.eq (Complex.mul (Complex.add x y) z) (Complex.mul z (Complex.add x y)) := complex_mul_comm (Complex.add x y) z
+  have hleft : Complex.eq (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul z x) (Complex.mul z y)) := complex_mul_add_left z x y
+  have hx : Complex.eq (Complex.mul z x) (Complex.mul x z) := complex_mul_comm z x
+  have hy : Complex.eq (Complex.mul z y) (Complex.mul y z) := complex_mul_comm z y
+  have hswap : Complex.eq (Complex.add (Complex.mul z x) (Complex.mul z y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) := complex_add_congr (Complex.mul z x) (Complex.mul x z) (Complex.mul z y) (Complex.mul y z) hx hy
+  have hmid : Complex.eq (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) := complex_eq_trans (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul z x) (Complex.mul z y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) hleft hswap
+  exact complex_eq_trans (Complex.mul (Complex.add x y) z) (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) hcomm hmid
