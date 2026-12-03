@@ -426,7 +426,32 @@ fn admit_group_trusted(
     if first.kind == DECL_INDUCTIVE || first.kind == DECL_QUOT {
         // Inductives and the quotient package install generated constructors,
         // recursors, and metadata; use the checked admission path for those.
-        return admit_group(kernel, bundle, terms, group_decls).map_err(|e| e.to_string());
+        admit_group(kernel, bundle, terms, group_decls).map_err(|e| e.to_string())?;
+        if first.kind == DECL_INDUCTIVE {
+            // Checked admission regenerates constructor types with freshly
+            // named inaccessible binders. Portable artifacts already contain
+            // the exact constructor types from the producing compilation, and
+            // those binder names are part of canonical statement identities.
+            // Because this loader is explicitly a trusted producer cache, patch
+            // the generated types back to the serialized form while retaining
+            // the generated recursor/reduction metadata.
+            for &di in group_decls {
+                let decl = &bundle.declarations[di];
+                if decl.kind != DECL_INDUCTIVE {
+                    continue;
+                }
+                if let Some(&pos) = kernel.env.index.get(&decl.name) {
+                    kernel.env.decls[pos].ty = terms[decl.ty as usize];
+                }
+                for ctor in &decl.constructors {
+                    let Some(&pos) = kernel.env.index.get(&ctor.name) else {
+                        return Err(format!("trusted artifact missing generated constructor {}", bundle.name_string(ctor.name)));
+                    };
+                    kernel.env.decls[pos].ty = terms[ctor.ty as usize];
+                }
+            }
+        }
+        return Ok(());
     }
     for &di in group_decls {
         admit_declared_trusted(kernel, bundle, terms, di)?;
