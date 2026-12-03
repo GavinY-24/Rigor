@@ -180,7 +180,7 @@ fn roots_and_challenges_of(src: &str) -> (Vec<String>, Vec<(String, Vec<String>)
 /// Order module sources so that imports come before importers, then
 /// concatenate into one compilation unit (declaration names are global).
 /// Files are visited in CLI order; the sort is stable.
-pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String, String> {
+pub(crate) fn order_source_entries(sources: &[(String, String, bool)]) -> Result<Vec<(String, String, bool)>, String> {
     #[derive(Clone, PartialEq, Eq, Hash)]
     enum SourceKey {
         Named(String),
@@ -194,9 +194,10 @@ pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String
     }
 
     let mut keys = Vec::new();
-    let mut by_key: std::collections::HashMap<SourceKey, &str> = Default::default();
+    let mut by_key: std::collections::HashMap<SourceKey, usize> = Default::default();
     let mut named: std::collections::HashMap<String, SourceKey> = Default::default();
-    for (index, (_, src, _)) in sources.iter().enumerate() {
+    for (index, _) in sources.iter().enumerate() {
+        let src = &sources[index].1;
         let module = module_of(src);
         let key = if module.is_empty() {
             SourceKey::Unnamed(index)
@@ -208,19 +209,20 @@ pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String
                 return Err(format!("duplicate module '{name}' among input files"));
             }
         }
-        by_key.insert(key.clone(), src.as_str());
+        by_key.insert(key.clone(), index);
         keys.push(key);
     }
 
-    let mut ordered: Vec<&str> = Vec::new();
+    let mut ordered: Vec<usize> = Vec::new();
     let mut done: std::collections::HashSet<SourceKey> = Default::default();
-    fn visit<'a>(
+    fn visit(
         key: &SourceKey,
-        by_key: &std::collections::HashMap<SourceKey, &'a str>,
+        sources: &[(String, String, bool)],
+        by_key: &std::collections::HashMap<SourceKey, usize>,
         named: &std::collections::HashMap<String, SourceKey>,
         done: &mut std::collections::HashSet<SourceKey>,
         stack: &mut Vec<SourceKey>,
-        ordered: &mut Vec<&'a str>,
+        ordered: &mut Vec<usize>,
     ) -> Result<(), String> {
         if done.contains(key) {
             return Ok(());
@@ -228,23 +230,24 @@ pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String
         if stack.iter().any(|k| k == key) {
             return Err(format!("import cycle involving module '{}'", key_name(key)));
         }
-        let Some(src) = by_key.get(key).copied() else {
+        let Some(&index) = by_key.get(key) else {
             return Ok(()); // import of a module not among the inputs: ignore
         };
         stack.push(key.clone());
-        for dep in module_imports(src) {
+        for dep in module_imports(&sources[index].1) {
             if let Some(dep_key) = named.get(&dep) {
-                visit(dep_key, by_key, named, done, stack, ordered)?;
+                visit(dep_key, sources, by_key, named, done, stack, ordered)?;
             }
         }
         stack.pop();
         done.insert(key.clone());
-        ordered.push(src);
+        ordered.push(index);
         Ok(())
     }
     for key in &keys {
         visit(
             key,
+            sources,
             &by_key,
             &named,
             &mut done,
@@ -252,7 +255,15 @@ pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String
             &mut ordered,
         )?;
     }
-    Ok(ordered.join("\n"))
+    Ok(ordered.into_iter().map(|i| sources[i].clone()).collect())
+}
+
+pub(crate) fn order_sources(sources: &[(String, String, bool)]) -> Result<String, String> {
+    Ok(order_source_entries(sources)?
+        .iter()
+        .map(|(_, src, _)| src.as_str())
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 fn snake_component(s: &str) -> String {
@@ -502,11 +513,16 @@ fn compile_inputs(
         return rigor_front::compile_with(&combined, policy_name);
     }
 
-    let dep_combined = order_sources(&deps)?;
+    let dep_entries = order_source_entries(&deps)?;
+    let dep_combined = dep_entries
+        .iter()
+        .map(|(_, src, _)| src.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     let target_combined = order_sources(&explicit)?;
     let mut dep_roots = Vec::new();
     let mut dep_challenges = Vec::new();
-    for (_, src, _) in &deps {
+    for (_, src, _) in &dep_entries {
         let (roots, challenges) = roots_and_challenges_of(src);
         dep_roots.extend(roots);
         dep_challenges.extend(challenges);

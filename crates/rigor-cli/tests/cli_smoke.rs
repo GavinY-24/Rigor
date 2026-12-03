@@ -1192,3 +1192,54 @@ def ratio (given x y : Rat) : Rat := x / y\n",
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn json_string_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!("\"{key}\": \"");
+    let start = text.find(&needle)? + needle.len();
+    let rest = &text[start..];
+    Some(&rest[..rest.find('"')?])
+}
+
+
+#[test]
+fn cached_build_preserves_challenge_ids() {
+    let dir = workdir("cache-challenge-ids");
+    fs::write(
+        dir.join("dep_b.rigor"),
+        "module DepB\n\
+theorem broot : 0 = 0 := by\n  trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("dep_a.rigor"),
+        "module DepA\n\
+import DepB\n\
+theorem aroot : 0 = 0 := by\n  exact broot\n\
+challenge ach := aroot, broot\n",
+    )
+    .unwrap();
+    fs::write(dir.join("top.rigor"), "module MainTop\nimport DepA\n").unwrap();
+    let cache = dir.join("cache");
+    let run = |cached: bool| {
+        let mut cmd = rigor();
+        cmd.env("RIGOR_BUILD_CACHE", &cache)
+            .arg("check")
+            .arg(dir.join("top.rigor").to_str().unwrap());
+        if !cached {
+            cmd.arg("--no-build-cache");
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "check failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let cached = run(true);
+    let plain = run(false);
+    let cached_id = json_string_field(&cached, "challenge_id").unwrap();
+    let plain_id = json_string_field(&plain, "challenge_id").unwrap();
+    assert_eq!(cached_id, plain_id);
+    assert!(!cached_id.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}

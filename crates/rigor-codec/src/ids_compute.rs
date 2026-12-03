@@ -110,7 +110,7 @@ pub fn canonical_term_subgraph(bundle: &Bundle, roots: &[u32]) -> Vec<u8> {
                 let tag = if matches!(bundle.terms[idx as usize], TermNode::Pi(..)) { 0x04 } else { 0x05 };
                 let ids2 = write_children(&[d, c], term_map, out, count);
                 out.push(tag);
-                write_str(out, &bundle.name_string(n));
+                let _ = n;
                 out.push(b);
                 write_u64(out, ids2[0] as u64);
                 write_u64(out, ids2[1] as u64);
@@ -124,7 +124,7 @@ pub fn canonical_term_subgraph(bundle: &Bundle, roots: &[u32]) -> Vec<u8> {
             TermNode::Let(n, t, v, b) => {
                 let ids2 = write_children(&[t, v, b], term_map, out, count);
                 out.push(0x07);
-                write_str(out, &bundle.name_string(n));
+                let _ = n;
                 write_u64(out, ids2[0] as u64);
                 write_u64(out, ids2[1] as u64);
                 write_u64(out, ids2[2] as u64);
