@@ -444,6 +444,20 @@ fn acquire_build_cache_lock(cache_dir: &std::path::Path, key: &str) -> Option<Bu
     None
 }
 
+fn store_build_cache_artifact(dep_source: &str, policy_name: &str, bytes: &[u8]) {
+    let key = dependency_cache_key(dep_source, policy_name);
+    let cache_dir = build_cache_dir();
+    if std::fs::create_dir_all(&cache_dir).is_err() {
+        return;
+    }
+    let tmp = cache_dir.join(format!("{key}.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, cache_dir.join(format!("{key}.rigorb")));
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 /// Build or load the trusted kernel environment for one ordered dependency
 /// closure. This is shared by batch compilation and interactive machine import
 /// preloading. See the cache-safety note on `compile_inputs`.
@@ -461,12 +475,7 @@ pub(crate) fn dependency_kernel_from_source(dep_combined: &str, policy_name: &st
     }
 
     let dep_module = rigor_front::compile_with(dep_combined, policy_name)?;
-    if std::fs::create_dir_all(&cache_dir).is_ok() {
-        let tmp = cache_dir.join(format!("{key}.tmp"));
-        if std::fs::write(&tmp, &dep_module.bundle_bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &cache_path);
-        }
-    }
+    store_build_cache_artifact(dep_combined, policy_name, &dep_module.bundle_bytes);
     rigor_runtime::kernel_from_bundle_trusted(&dep_module.bundle_bytes, 20_000_000)
 }
 
@@ -516,7 +525,11 @@ fn compile_inputs(
     let has_multiple_targets = explicit.len() > 1;
     if deps.is_empty() || !use_build_cache || has_unnamed_explicit || has_multiple_targets {
         let combined = order_sources(&sources)?;
-        return rigor_front::compile_with(&combined, policy_name);
+        let module = rigor_front::compile_with(&combined, policy_name)?;
+        if use_build_cache {
+            store_build_cache_artifact(&combined, policy_name, &module.bundle_bytes);
+        }
+        return Ok(module);
     }
 
     let dep_entries = order_source_entries(&deps)?;
@@ -534,7 +547,12 @@ fn compile_inputs(
         dep_challenges.extend(challenges);
     }
     let kernel = dependency_kernel_from_source(&dep_combined, policy_name)?;
-    rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges, final_profile_strict(&dep_combined))
+    let module = rigor_front::compile_with_kernel_prelude(&target_combined, policy_name, kernel, dep_roots, dep_challenges, final_profile_strict(&dep_combined))?;
+    if use_build_cache {
+        let full_combined = order_sources(&sources)?;
+        store_build_cache_artifact(&full_combined, policy_name, &module.bundle_bytes);
+    }
+    Ok(module)
 }
 
 fn cmd_build(args: &Args) -> ExitCode {

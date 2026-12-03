@@ -1279,3 +1279,47 @@ def ratio (given x y : Rat) : Rat := x / y\n",
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn completed_modules_populate_reusable_dependency_environments() {
+    let dir = workdir("cache-module-reuse");
+    fs::write(
+        dir.join("base.rigor"),
+        "module Reuse.Base\n\
+theorem base_root : 0 = 0 := by\n  trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("mid.rigor"),
+        "module Reuse.Mid\n\
+import Reuse.Base\n\
+theorem mid_root : 0 = 0 := by\n  exact base_root\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("top.rigor"),
+        "module Reuse.Top\n\
+import Reuse.Mid\n\
+theorem top_root : 0 = 0 := by\n  exact mid_root\n",
+    )
+    .unwrap();
+    let cache = dir.join("cache");
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", &cache)
+        .args(["build", dir.join("mid.rigor").to_str().unwrap(), "-o", dir.join("mid.rigorb").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "mid build failed: {}", String::from_utf8_lossy(&out.stderr));
+    let artifact_count = fs::read_dir(&cache)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().extension().map(|x| x == "rigorb").unwrap_or(false))
+        .count();
+    assert!(artifact_count >= 2, "completed module did not populate reusable artifacts");
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", &cache)
+        .args(["build", dir.join("top.rigor").to_str().unwrap(), "-o", dir.join("top.rigorb").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "top build failed: {}", String::from_utf8_lossy(&out.stderr));
+    let _ = fs::remove_dir_all(&dir);
+}
