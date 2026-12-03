@@ -760,7 +760,7 @@ fn combine_atoms_proof(atoms: &[(Monomial, BigUint)], vars: &[String]) -> (NExpr
     let start = sum_expr(&atom_exprs, &BigUint::zero());
     // sorted metadata
     let mut idx: Vec<usize> = (0..atoms.len()).collect();
-    idx.sort_by_key(|&i| monomial_key(&atoms[i].0));
+    idx.sort_by(|&i, &j| atoms[i].0.cmp(&atoms[j].0));
     let sorted_atoms: Vec<(Monomial, BigUint)> = idx.iter().map(|&i| atoms[i].clone()).collect();
     let sorted_exprs: Vec<NExpr> = sorted_atoms.iter().map(|(m, c)| atom_expr(c, m, vars)).collect();
     let sorted_expr = sum_expr(&sorted_exprs, &BigUint::zero());
@@ -819,7 +819,7 @@ fn monomial_insert_sort_proof(atom_exprs: &[NExpr], atoms: &[(Monomial, BigUint)
     let tail_proof = monomial_insert_sort_proof(&atom_exprs[1..], &atoms[1..]);
     // sorted tail metadata
     let mut tail_idx: Vec<usize> = (1..atoms.len()).collect();
-    tail_idx.sort_by_key(|&i| monomial_key(&atoms[i].0));
+    tail_idx.sort_by(|&i, &j| atoms[i].0.cmp(&atoms[j].0));
     let sorted_tail_exprs: Vec<NExpr> = tail_idx.iter().map(|&i| atom_exprs[i].clone()).collect();
     let sorted_tail_atoms: Vec<(Monomial, BigUint)> = tail_idx.iter().map(|&i| atoms[i].clone()).collect();
     let e1 = sum_expr(atom_exprs, &BigUint::zero());
@@ -843,7 +843,7 @@ fn insert_monomial_atom_proof(
         let target = sum_expr(&[atom_e.clone()], &BigUint::zero());
         return (target.clone(), refl(target));
     }
-    if monomial_key(&atom.0) <= monomial_key(&sorted[0].0) {
+    if atom.0 <= sorted[0].0 {
         let mut exprs = vec![atom_e.clone()];
         exprs.extend(sorted_exprs.iter().cloned());
         let target = sum_expr(&exprs, &BigUint::zero());
