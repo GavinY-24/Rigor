@@ -21,3 +21,9 @@ theorem complex_mul_one_left_example (given z : Complex) : Complex.eq (Complex.m
 
 theorem complex_add_mul_right_example (given x y z : Complex) : Complex.eq (Complex.mul (Complex.add x y) z) (Complex.add (Complex.mul x z) (Complex.mul y z)) := by
   exact complex_add_mul_right x y z
+
+theorem complex_mul_conj_example (given z : Complex) : Complex.eq (Complex.mul z (Complex.conj z)) (Complex.ofReal (Complex.normSq z)) := by
+  exact complex_mul_conj z
+
+theorem complex_ofReal_mul_example (given x y : Real) : Complex.eq (Complex.ofReal (Real.mul x y)) (Complex.mul (Complex.ofReal x) (Complex.ofReal y)) := by
+  exact complex_ofReal_mul x y

@@ -128,6 +128,13 @@ theorem complex_mul_add_left (given x y z : Complex) : Complex.eq (Complex.mul x
   exact And.intro (Real.eq ((Complex.mul x (Complex.add y z))).re ((Complex.add (Complex.mul x y) (Complex.mul x z))).re) (Real.eq ((Complex.mul x (Complex.add y z))).im ((Complex.add (Complex.mul x y) (Complex.mul x z))).im) hre him
 
 
+
+def Complex.conj (given z : Complex) : Complex := Complex.mk z.re (Real.neg z.im)
+
+def Complex.normSq (given z : Complex) : Real := Real.add (Real.mul z.re z.re) (Real.mul z.im z.im)
+
+def Complex.ofReal (given r : Real) : Complex := Complex.mk r Real.zero
+
 theorem complex_eq_refl (given z : Complex) : Complex.eq z z := by
   exact And.intro (Real.eq z.re z.re) (Real.eq z.im z.im) (real_eq_refl z.re) (real_eq_refl z.im)
 
@@ -199,3 +206,24 @@ theorem complex_add_mul_right (given x y z : Complex) : Complex.eq (Complex.mul 
   have hswap : Complex.eq (Complex.add (Complex.mul z x) (Complex.mul z y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) := complex_add_congr (Complex.mul z x) (Complex.mul x z) (Complex.mul z y) (Complex.mul y z) hx hy
   have hmid : Complex.eq (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) := complex_eq_trans (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul z x) (Complex.mul z y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) hleft hswap
   exact complex_eq_trans (Complex.mul (Complex.add x y) z) (Complex.mul z (Complex.add x y)) (Complex.add (Complex.mul x z) (Complex.mul y z)) hcomm hmid
+
+
+theorem complex_mul_conj (given z : Complex) : Complex.eq (Complex.mul z (Complex.conj z)) (Complex.ofReal (Complex.normSq z)) := by
+  show And (Real.eq (Real.sub (Real.mul z.re z.re) (Real.mul z.im (Real.neg z.im))) (Real.add (Real.mul z.re z.re) (Real.mul z.im z.im))) (Real.eq (Real.add (Real.mul z.re (Real.neg z.im)) (Real.mul z.im z.re)) Real.zero)
+  have hre : Real.eq (Real.sub (Real.mul z.re z.re) (Real.mul z.im (Real.neg z.im))) (Real.add (Real.mul z.re z.re) (Real.mul z.im z.im)) := by
+    solve real
+  have him : Real.eq (Real.add (Real.mul z.re (Real.neg z.im)) (Real.mul z.im z.re)) Real.zero := by
+    solve real
+  exact And.intro (Real.eq (Real.sub (Real.mul z.re z.re) (Real.mul z.im (Real.neg z.im))) (Real.add (Real.mul z.re z.re) (Real.mul z.im z.im))) (Real.eq (Real.add (Real.mul z.re (Real.neg z.im)) (Real.mul z.im z.re)) Real.zero) hre him
+
+theorem complex_ofReal_add (given x y : Real) : Complex.eq (Complex.ofReal (Real.add x y)) (Complex.add (Complex.ofReal x) (Complex.ofReal y)) := by
+  show And (Real.eq (Real.add x y) (Real.add x y)) (Real.eq Real.zero (Real.add Real.zero Real.zero))
+  exact And.intro (Real.eq (Real.add x y) (Real.add x y)) (Real.eq Real.zero (Real.add Real.zero Real.zero)) (real_eq_refl (Real.add x y)) (real_eq_symm (Real.add Real.zero Real.zero) Real.zero (real_add_zero_right Real.zero))
+
+theorem complex_ofReal_mul (given x y : Real) : Complex.eq (Complex.ofReal (Real.mul x y)) (Complex.mul (Complex.ofReal x) (Complex.ofReal y)) := by
+  show And (Real.eq (Real.mul x y) (Real.sub (Real.mul x y) (Real.mul Real.zero Real.zero))) (Real.eq Real.zero (Real.add (Real.mul x Real.zero) (Real.mul Real.zero y)))
+  have hre : Real.eq (Real.mul x y) (Real.sub (Real.mul x y) (Real.mul Real.zero Real.zero)) := by
+    solve real
+  have him : Real.eq Real.zero (Real.add (Real.mul x Real.zero) (Real.mul Real.zero y)) := by
+    solve real
+  exact And.intro (Real.eq (Real.mul x y) (Real.sub (Real.mul x y) (Real.mul Real.zero Real.zero))) (Real.eq Real.zero (Real.add (Real.mul x Real.zero) (Real.mul Real.zero y))) hre him
