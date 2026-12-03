@@ -925,3 +925,90 @@ fn machine_jsonl_opens_suggests_proves_and_seals() {
         lines[3]
     );
 }
+
+#[test]
+fn dependency_build_cache_produces_verifiable_bundle() {
+    let dir = workdir("build-cache");
+    let base = dir.join("base.rigor");
+    let user = dir.join("user.rigor");
+    let cache = dir.join("cache");
+    fs::write(
+        &base,
+        "module Demo.Base\n\
+theorem base_add_comm (given x y : Nat) : x + y = y + x := by\n  solve poly\n",
+    )
+    .unwrap();
+    fs::write(
+        &user,
+        "module Demo.User\n\
+import Demo.Base\n\
+theorem use_base_add_comm (given x y : Nat) : x + y = y + x := by\n  exact base_add_comm x y\n",
+    )
+    .unwrap();
+    let bundle1 = dir.join("user1.rigorb");
+    let bundle2 = dir.join("user2.rigorb");
+    for bundle in [&bundle1, &bundle2] {
+        let out = rigor()
+            .env("RIGOR_BUILD_CACHE", &cache)
+            .args(["build", user.to_str().unwrap(), "-o", bundle.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "cached build failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert!(
+        fs::read_dir(&cache).unwrap().any(|e| e.unwrap().path().extension().map(|x| x == "rigorb").unwrap_or(false)),
+        "dependency artifact was not cached"
+    );
+    let out = rigor()
+        .args(["verify", bundle2.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "cached dependency bundle did not verify: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn machine_open_loads_filesystem_imports() {
+    let source = "module MachineImportTest\n\
+import Rigor.NatOrder\n\
+theorem uses_import (given a b : Nat) (assuming h : Nat.le a b) : Nat.le (a + 0) (b + 0) := by\n  exact nat_le_add_zero_right a b h\n";
+    let input = format!(
+        "{{\"op\":\"open\",\"source\":{}}}\n{{\"op\":\"apply\",\"tactic\":\"exact nat_le_add_zero_right a b h\"}}\n{{\"op\":\"seal\",\"verify\":false,\"include_bundle\":false}}\n{{\"op\":\"quit\"}}\n",
+        json_string(source)
+    );
+    let mut child = rigor()
+        .arg("machine")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "machine failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "unexpected responses: {stdout}");
+    assert!(lines[0].contains("\"ok\":true"), "open response: {}", lines[0]);
+    assert!(lines[1].contains("\"closed\":true"), "apply response: {}", lines[1]);
+    assert!(lines[2].contains("\"ok\":true"), "seal response: {}", lines[2]);
+    assert!(lines[2].contains("\"sealed\""), "seal response: {}", lines[2]);
+}

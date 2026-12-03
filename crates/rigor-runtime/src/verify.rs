@@ -360,6 +360,102 @@ fn admit_group(
     Ok(())
 }
 
+
+fn admit_declared_trusted(
+    kernel: &mut Kernel,
+    bundle: &Bundle,
+    terms: &[rigor_kernel::ExprId],
+    decl_idx: usize,
+) -> Result<(), String> {
+    let d = &bundle.declarations[decl_idx];
+    let name_str = bundle.name_string(d.name);
+    match d.kind {
+        DECL_QUOT => kernel.add_quot().map_err(|e| e.to_string()),
+        DECL_INDUCTIVE => Err("internal: inductive admitted outside its block".into()),
+        DECL_EXTERNAL_REF => {
+            if kernel.lookup_decl(&name_str).is_some() {
+                Ok(())
+            } else {
+                Err(format!("external reference {name_str} is unavailable"))
+            }
+        }
+        DECL_AXIOM | DECL_DEF | DECL_THEOREM | DECL_OPAQUE => {
+            if d.kind == DECL_AXIOM
+                && name_str == "Quot.sound"
+                && kernel.lookup_decl("Quot.sound").is_some()
+            {
+                return Ok(());
+            }
+            let nid = kernel.names.intern(rigor_kernel::Name::from_dotted(&name_str));
+            if kernel.env.contains(nid) {
+                return Err(format!("duplicate declaration {name_str} in trusted artifact"));
+            }
+            if d.kind != DECL_AXIOM && d.value.is_none() {
+                return Err(format!("declaration {name_str} has no proof/value"));
+            }
+            let lps: Vec<rigor_kernel::NameId> = d
+                .level_params
+                .iter()
+                .map(|lp| kernel.names.intern(rigor_kernel::Name::from_dotted(&bundle.name_string(*lp))))
+                .collect();
+            let kind = match d.kind {
+                DECL_AXIOM => DeclKind::Axiom,
+                DECL_DEF => DeclKind::Definition,
+                DECL_THEOREM => DeclKind::Theorem,
+                _ => DeclKind::Opaque,
+            };
+            let mut decl = Decl::new(nid, lps, terms[d.ty as usize], d.value.map(|v| terms[v as usize]), kind);
+            decl.hint = Reducibility::from_tag(d.hint).unwrap_or(Reducibility::Regular);
+            kernel.env.push(decl);
+            Ok(())
+        }
+        other => Err(format!("declaration kind {other:#x} not supported in trusted artifact")),
+    }
+}
+
+fn admit_group_trusted(
+    kernel: &mut Kernel,
+    bundle: &Bundle,
+    terms: &[rigor_kernel::ExprId],
+    group_decls: &[usize],
+) -> Result<(), String> {
+    if group_decls.is_empty() {
+        return Ok(());
+    }
+    let first = &bundle.declarations[group_decls[0]];
+    if first.kind == DECL_INDUCTIVE || first.kind == DECL_QUOT {
+        // Inductives and the quotient package install generated constructors,
+        // recursors, and metadata; use the checked admission path for those.
+        return admit_group(kernel, bundle, terms, group_decls).map_err(|e| e.to_string());
+    }
+    for &di in group_decls {
+        admit_declared_trusted(kernel, bundle, terms, di)?;
+    }
+    Ok(())
+}
+
+/// Reconstruct a kernel environment from a bundle produced by this compiler,
+/// trusting proof correctness. This is for local incremental compilation only:
+/// emitted artifacts are still independently kernel-verified, and verification
+/// must never use this fast path as evidence of correctness.
+pub fn kernel_from_bundle_trusted(bytes: &[u8], max_steps: u64) -> Result<Kernel, String> {
+    let bundle = decode_bundle(bytes, &DecoderLimits::default()).map_err(|e| e.to_string())?;
+    if bundle.profile != rigor_spec::PROFILE_L36_V1 {
+        return Err(format!("unsupported profile {} in trusted artifact", bundle.profile));
+    }
+    let opts = VerifyOptions { workers: 1, max_steps, independent: false, base_bundle: None };
+    let (mut kernel, terms, _contexts) = fresh_kernel(&bundle, &opts);
+    let graph = build_graph(&bundle)?;
+    let (order, cyclic) = topo_order(&graph);
+    if !cyclic.is_empty() {
+        return Err("cyclic dependency graph in trusted artifact".into());
+    }
+    for g in order {
+        admit_group_trusted(&mut kernel, &bundle, &terms, &graph.groups[g])?;
+    }
+    Ok(kernel)
+}
+
 fn ancestors(graph: &DepGraph, group: usize) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();
     let mut stack = vec![group];

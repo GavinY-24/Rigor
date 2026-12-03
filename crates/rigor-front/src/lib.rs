@@ -120,8 +120,14 @@ pub fn compile(source: &str) -> Result<CompiledModule, String> {
 }
 
 pub fn compile_with(source: &str, challenge_policy: &str) -> Result<CompiledModule, String> {
+    compile_with_kernel(source, challenge_policy, bootstrap_kernel()?)
+}
+
+/// Compile source into an existing kernel environment. The environment must
+/// already contain every imported declaration; import items in the source are
+/// ignored by the elaborator.
+pub fn compile_with_kernel(source: &str, challenge_policy: &str, kernel: Kernel) -> Result<CompiledModule, String> {
     let decls = parse_source(source)?;
-    let kernel: Kernel = bootstrap_kernel()?;
     let mut elab = Elab::new(kernel);
     let mut module_name = String::new();
     let mut roots: Vec<String> = Vec::new();

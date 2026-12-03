@@ -167,10 +167,16 @@ theorem real_distrib_test (given x y z : Real) :
 ```
 
 The solver is useful but not yet mature: pointwise rational encodings make
-larger real-ring proofs expensive, and complex-library builds can currently
-use many gigabytes of memory. Interactive machine sessions also do not yet
-load filesystem imports automatically. Direct real-ring normalization and
-reusable compiled artifacts are active scalability work.
+larger real-ring proofs expensive, and first-time complex-library builds can
+use many gigabytes of memory. The CLI therefore reuses content-addressed
+local dependency artifacts automatically (cache directory controlled by
+`RIGOR_BUILD_CACHE`; opt out with `--no-build-cache`). These artifacts are
+producer-side compilation caches, not verification evidence: emitted bundles
+still require independent kernel verification. On the session VM, rebuilding
+`examples/complex.rigor` dropped from 122s/16.2GB cold to 2.45s/252MB warm,
+producing a bit-identical bundle that verified successfully. Interactive
+machine sessions now preload filesystem imports through the same artifact
+cache. Direct real-ring normalization remains active scalability work.
 
 ## Lightweightness snapshot
 

@@ -12,4 +12,4 @@ pub mod verify;
 
 pub use cache::{IfaceCache, VerifyCache};
 pub use receipt::{Receipt, RootReceipt};
-pub use verify::{verify_bundle, VerifyOptions};
+pub use verify::{kernel_from_bundle_trusted, verify_bundle, VerifyOptions};
