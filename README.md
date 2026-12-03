@@ -144,8 +144,9 @@ operations, rational embedding through `Real.ofRat`, and the first ordering
 facts (`Real.lt`, `Real.le`, and `0 < 1`).
 
 `Complex` is a pair of reals with constructive addition, subtraction,
-multiplication, setoid equality, additive group laws, multiplication
-commutativity, zero, and one-sided multiplicative identity. This is not yet a
+multiplication, setoid equality, the full commutative-ring laws, conjugation,
+norm squared, and a real embedding. `complex_mul_conj` proves that
+`z * conj z` is its real norm squared. This is not yet a
 complex-analysis library: inversion/division for nonzero reals, order
 transitivity, limits, completeness, continuity, derivatives, integrals, and
 power series are still missing.
@@ -165,10 +166,11 @@ theorem real_distrib_test (given x y z : Real) :
   solve real
 ```
 
-The solver is useful but not yet mature: very high-degree pointwise
-encodings can exceed or expose gaps in the underlying semiring proof
-normalizer, and interactive machine sessions do not yet load filesystem
-imports automatically.
+The solver is useful but not yet mature: pointwise rational encodings make
+larger real-ring proofs expensive, and complex-library builds can currently
+use many gigabytes of memory. Interactive machine sessions also do not yet
+load filesystem imports automatically. Direct real-ring normalization and
+reusable compiled artifacts are active scalability work.
 
 ## Lightweightness snapshot
 
