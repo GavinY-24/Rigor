@@ -117,6 +117,13 @@ theorem real_sub_mul_right (given x y z : Real) : Real.eq (Real.mul (Real.sub x 
 theorem real_mul_sub_left (given x y z : Real) : Real.eq (Real.mul x (Real.sub y z)) (Real.sub (Real.mul x y) (Real.mul x z)) := by
   solve real
 
+
+theorem real_sub_add_perm4 (given a b c d : Real) : Real.eq (Real.sub (Real.sub a b) (Real.add c d)) (Real.sub (Real.sub a c) (Real.add d b)) := by
+  solve real
+
+theorem real_subadd_perm4 (given a b c d : Real) : Real.eq (Real.add (Real.sub a b) (Real.add c d)) (Real.add (Real.add a c) (Real.sub d b)) := by
+  solve real
+
 theorem real_mul_neg_left (given x y : Real) : Real.eq (Real.mul (Real.neg x) y) (Real.neg (Real.mul x y)) := by
   apply real_eq_of_pointwise_sub_zero
   intro n
