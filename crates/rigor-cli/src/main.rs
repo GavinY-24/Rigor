@@ -508,7 +508,13 @@ fn compile_inputs(
     // cross-input coupling, so preserve correctness by using the concatenated
     // path whenever such an input is present.
     let has_unnamed_explicit = sources.iter().any(|s| s.2 && module_of(&s.1).is_empty());
-    if deps.is_empty() || !use_build_cache || has_unnamed_explicit {
+    // A cached dependency artifact can only provide one initial elaboration
+    // profile for the whole target unit. With several independent targets the
+    // legacy concatenation order may compile some targets before a later
+    // liberal dependency, so caching those targets together can change which
+    // proof obligations are generated.
+    let has_multiple_targets = explicit.len() > 1;
+    if deps.is_empty() || !use_build_cache || has_unnamed_explicit || has_multiple_targets {
         let combined = order_sources(&sources)?;
         return rigor_front::compile_with(&combined, policy_name);
     }

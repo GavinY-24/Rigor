@@ -1243,3 +1243,39 @@ challenge ach := aroot, broot\n",
     assert!(!cached_id.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cached_build_does_not_apply_later_liberal_import_to_earlier_target() {
+    let dir = workdir("cache-profile-order");
+    fs::write(
+        dir.join("strict.rigor"),
+        "module Demo.StrictTarget\n\
+theorem div_ok (given n : Nat) (assuming h : n != 0) : n / n = n / n := by\n  case denominator_nonzero\n    exact h\n  case denominator_nonzero\n    exact h\n  case main\n    trivial\n",
+    )
+    .unwrap();
+    fs::write(dir.join("liberal.rigor"), "module Demo.Liberal\nprofile liberal\n").unwrap();
+    fs::write(
+        dir.join("liberal_target.rigor"),
+        "module Demo.LibTarget\n\
+import Demo.Liberal\n\
+def ratio (given x y : Rat) : Rat := x / y\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", dir.join("cache"))
+        .args([
+            "build",
+            dir.join("strict.rigor").to_str().unwrap(),
+            dir.join("liberal_target.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("out.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "later liberal import changed earlier strict obligations: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
