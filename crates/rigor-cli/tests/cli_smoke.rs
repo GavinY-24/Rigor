@@ -1323,3 +1323,37 @@ theorem top_root : 0 = 0 := by\n  exact mid_root\n",
     assert!(out.status.success(), "top build failed: {}", String::from_utf8_lossy(&out.stderr));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cached_build_preserves_positional_profile_order() {
+    let dir = workdir("cache-positional-profile");
+    fs::write(dir.join("base.rigor"), "module Demo.Base\nprofile liberal\n").unwrap();
+    fs::write(
+        dir.join("dep_a.rigor"),
+        "module Demo.DepA\n\
+theorem div_ok (given n : Nat) (assuming h : n != 0) : n / n = n / n := by\n  case denominator_nonzero\n    exact h\n  case denominator_nonzero\n    exact h\n  case main\n    trivial\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("target.rigor"),
+        "module Demo.Target\nimport Demo.DepA, Demo.Base\n",
+    )
+    .unwrap();
+    let out = rigor()
+        .env("RIGOR_BUILD_CACHE", dir.join("cache"))
+        .args([
+            "build",
+            dir.join("target.rigor").to_str().unwrap(),
+            dir.join("base.rigor").to_str().unwrap(),
+            "-o",
+            dir.join("out.rigorb").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cache reordered positional profiles: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

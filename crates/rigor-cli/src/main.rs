@@ -523,8 +523,21 @@ fn compile_inputs(
     // liberal dependency, so caching those targets together can change which
     // proof obligations are generated.
     let has_multiple_targets = explicit.len() > 1;
-    if deps.is_empty() || !use_build_cache || has_unnamed_explicit || has_multiple_targets {
-        let combined = order_sources(&sources)?;
+    let full_entries = order_source_entries(&sources)?;
+    let dep_entries = order_source_entries(&deps)?;
+    // Removing the target nodes before topological sorting can reorder
+    // independent prerequisites. That reordering is observable because
+    // `profile` directives are positional. Use the cached split only when the
+    // dependencies occupy exactly the same prefix they would occupy in the
+    // legacy concatenated compilation.
+    let deps_are_ordered_prefix = dep_entries.len() <= full_entries.len()
+        && full_entries[..dep_entries.len()] == dep_entries[..];
+    if deps.is_empty() || !use_build_cache || has_unnamed_explicit || has_multiple_targets || !deps_are_ordered_prefix {
+        let combined = full_entries
+            .iter()
+            .map(|(_, src, _)| src.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         let module = rigor_front::compile_with(&combined, policy_name)?;
         if use_build_cache {
             store_build_cache_artifact(&combined, policy_name, &module.bundle_bytes);
@@ -532,7 +545,6 @@ fn compile_inputs(
         return Ok(module);
     }
 
-    let dep_entries = order_source_entries(&deps)?;
     let dep_combined = dep_entries
         .iter()
         .map(|(_, src, _)| src.as_str())
