@@ -1,0 +1,27 @@
+module Rigor.RealOrder
+import Rigor.RealMul
+
+def Real.lt (given x y : Real) : Prop := (Exists Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) eps) ((y.seq) n)))))))))
+
+def Real.le (given x y : Real) : Prop := (Or (Real.lt x y) (Real.eq x y))
+
+theorem real_zero_lt_one : Real.lt Real.zero Real.one := by
+  have hvone : Rat.valid Rat.one := Nat.le.refl 1
+  have hvh : Rat.valid (rat_half Rat.one) := rat_half_valid Rat.one hvone
+  have hpone : Rat.lt Rat.zero Rat.one := by
+    solve rat
+  have hph : Rat.lt Rat.zero (rat_half Rat.one) := rat_half_pos Rat.one hpone
+  have hvzero : Rat.valid Rat.zero := Nat.le.refl 1
+  have hhalf_lt : Rat.lt (rat_half Rat.one) Rat.one := rat_half_lt_self_pos Rat.one hvone hpone
+  have hzadd : Rat.eqv (Rat.add Rat.zero (rat_half Rat.one)) (rat_half Rat.one) := by
+    solve rat
+  have hvadd : Rat.valid (Rat.add Rat.zero (rat_half Rat.one)) := Rat.add_valid Rat.zero (rat_half Rat.one) hvzero hvh
+  have hlt : Rat.lt (Rat.add Rat.zero (rat_half Rat.one)) Rat.one := rat_lt_eqv_congr_left (Rat.add Rat.zero (rat_half Rat.one)) (rat_half Rat.one) Rat.one hvadd hvh hvone hzadd hhalf_lt
+  have hbound : forall (n : Nat), Nat.le 0 n -> Rat.lt (Rat.add Rat.zero (rat_half Rat.one)) Rat.one := by
+    intro n
+    intro hn
+    exact hlt
+  have hsep : (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n))))) := Exists.intro Nat (fun (n0 : Nat) => forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n)) 0 hbound
+  have hinner : (And (Rat.lt Rat.zero (rat_half Rat.one)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n)))))) := And.intro (Rat.lt Rat.zero (rat_half Rat.one)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n))))) hph hsep
+  have hall : (And (Rat.valid (rat_half Rat.one)) (And (Rat.lt Rat.zero (rat_half Rat.one)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n))))))) := And.intro (Rat.valid (rat_half Rat.one)) (And (Rat.lt Rat.zero (rat_half Rat.one)) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) (rat_half Rat.one)) (((Real.one).seq) n)))))) hvh hinner
+  exact Exists.intro Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.zero).seq) n) eps) (((Real.one).seq) n)))))))) (rat_half Rat.one) hall

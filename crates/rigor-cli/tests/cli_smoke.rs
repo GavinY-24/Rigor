@@ -326,6 +326,9 @@ fn rat_order_library_builds_and_verifies_independently() {
 }
 
 #[test]
+fn real_order_example_builds_and_verifies_independently() {
+
+#[test]
 fn complex_example_builds_and_verifies_independently() {
     let dir = workdir("complex");
     let bundle = dir.join("complex.rigorb");

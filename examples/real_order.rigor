@@ -1,0 +1,8 @@
+module Examples.RealOrder
+import Rigor.RealOrder
+
+theorem real_zero_lt_one_example : Real.lt Real.zero Real.one := by
+  exact real_zero_lt_one
+
+theorem real_zero_le_one_example : Real.le Real.zero Real.one := by
+  exact Or.inl (Real.lt Real.zero Real.one) (Real.eq Real.zero Real.one) real_zero_lt_one
