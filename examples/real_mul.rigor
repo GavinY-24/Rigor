@@ -15,3 +15,6 @@ theorem real_ofrat_cauchy (given q : Rat) (given hq : Rat.valid q) : Real.isCauc
 
 theorem real_mul_add_left_solver_example (given x y z : Real) : Real.eq (Real.mul x (Real.add y z)) (Real.add (Real.mul x y) (Real.mul x z)) := by
   solve real
+
+theorem real_ofrat_mul_example (given q r : Rat) (given hq : Rat.valid q) (given hr : Rat.valid r) : Real.eq (Real.ofRat (Rat.mul q r) (Rat.mul_valid q r hq hr)) (Real.mul (Real.ofRat q hq) (Real.ofRat r hr)) := by
+  exact real_ofRat_mul q r hq hr

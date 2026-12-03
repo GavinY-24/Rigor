@@ -222,6 +222,42 @@ theorem real_constseq_cauchy (given q : Rat) : Rat.valid q -> Real.isCauchy (Rea
 
 def Real.ofRat (given q : Rat) (given hq : Rat.valid q) : Real := Real.mk (Real.constSeq q) (real_constseq_valid q hq) (real_constseq_cauchy q hq)
 
+theorem real_ofRat_add (given q r : Rat) (given hq : Rat.valid q) (given hr : Rat.valid r) : Real.eq (Real.ofRat (Rat.add q r) (Rat.add_valid q r hq hr)) (Real.add (Real.ofRat q hq) (Real.ofRat r hr)) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.add q r) (Rat.add q r)) Rat.zero
+  solve rat
+
+theorem real_ofRat_neg (given q : Rat) (given hq : Rat.valid q) : Real.eq (Real.ofRat (Rat.neg q) (Rat.neg_valid q hq)) (Real.neg (Real.ofRat q hq)) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.neg q) (Rat.neg q)) Rat.zero
+  solve rat
+
+theorem real_ofRat_sub (given q r : Rat) (given hq : Rat.valid q) (given hr : Rat.valid r) : Real.eq (Real.ofRat (Rat.sub q r) (rat_sub_valid q r hq hr)) (Real.sub (Real.ofRat q hq) (Real.ofRat r hr)) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.sub q r) (Rat.sub q r)) Rat.zero
+  solve rat
+
+theorem real_ofRat_mul (given q r : Rat) (given hq : Rat.valid q) (given hr : Rat.valid r) : Real.eq (Real.ofRat (Rat.mul q r) (Rat.mul_valid q r hq hr)) (Real.mul (Real.ofRat q hq) (Real.ofRat r hr)) := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub (Rat.mul q r) (Rat.mul q r)) Rat.zero
+  solve rat
+
+theorem real_ofRat_zero : Real.eq (Real.ofRat Rat.zero (Nat.le.refl 1)) Real.zero := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub Rat.zero Rat.zero) Rat.zero
+  solve rat
+
+theorem real_ofRat_one : Real.eq (Real.ofRat Rat.one (Nat.le.refl 1)) Real.one := by
+  apply real_eq_of_pointwise_sub_zero
+  intro n
+  show Rat.eqv (Rat.sub Rat.one Rat.one) Rat.zero
+  solve rat
+
 theorem real_neg_one_mul_left (given x : Real) : Real.eq (Real.mul (Real.neg Real.one) x) (Real.neg x) := by
   apply real_eq_of_pointwise_sub_zero
   intro n
