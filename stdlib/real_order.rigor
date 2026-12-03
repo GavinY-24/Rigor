@@ -97,6 +97,45 @@ theorem real_lt_add_right (given x y z : Real) : Real.lt x y -> Real.lt (Real.ad
           have hall : (And (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n))))))) := And.intro (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) w) (((Real.add y z).seq) n)))))) left hinner
           exact Exists.intro Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add (((Real.add x z).seq) n) eps) (((Real.add y z).seq) n)))))))) w hall
 
+theorem real_lt_trans (given x y z : Real) : Real.lt x y -> Real.lt y z -> Real.lt x z := by
+  intro hxy
+  intro hyz
+  have hxye : (Exists Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) eps) ((y.seq) n))))))))) := hxy
+  cases hxye
+  case intro
+    cases h
+    case intro
+      cases right
+      case intro
+        cases right'1
+        case intro
+          have hyze : (Exists Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((y.seq) n) eps) ((z.seq) n))))))))) := hyz
+          cases hyze
+          case intro
+            cases h'2
+            case intro
+              cases right'2
+              case intro
+                cases right'3
+                case intro
+                  have hbound : forall (n : Nat), Nat.le (w'1 + w'3) n -> Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n) := by
+                    intro n
+                    intro hn
+                    have hn1 : Nat.le w'1 n := Nat.le_trans w'1 (w'1 + w'3) n (Nat.le_add_right w'1 w'3) hn
+                    have hn2 : Nat.le w'3 n := Nat.le_trans w'3 (w'1 + w'3) n (nat_le_add_right_explicit w'1 w'3) hn
+                    have hxy1 : Rat.lt (Rat.add ((x.seq) n) w) ((y.seq) n) := h'1 n hn1
+                    have hyz2 : Rat.lt (Rat.add ((y.seq) n) w'2) ((z.seq) n) := h'3 n hn2
+                    have hvxn : Rat.valid ((x.seq) n) := x.valid n
+                    have hvyn : Rat.valid ((y.seq) n) := y.valid n
+                    have hvzn : Rat.valid ((z.seq) n) := z.valid n
+                    have hvxw : Rat.valid (Rat.add ((x.seq) n) w) := Rat.add_valid ((x.seq) n) w hvxn left
+                    have hyzlt : Rat.lt ((y.seq) n) ((z.seq) n) := rat_lt_cancel_pos_right ((y.seq) n) w'2 ((z.seq) n) hvyn left'2 hvzn left'3 hyz2
+                    exact rat_lt_trans_valid (Rat.add ((x.seq) n) w) ((y.seq) n) ((z.seq) n) hvxw hvyn hvzn hxy1 hyzlt
+                  have hsep : (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n))))) := Exists.intro Nat (fun (n0 : Nat) => forall (n : Nat), Nat.le n0 n -> Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n)) (w'1 + w'3) hbound
+                  have hinner : (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n)))))) := And.intro (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n))))) left'1 hsep
+                  have hall : (And (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n))))))) := And.intro (Rat.valid w) (And (Rat.lt Rat.zero w) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) w) ((z.seq) n)))))) left hinner
+                  exact Exists.intro Rat (fun (eps : Rat) => (And (Rat.valid eps) (And (Rat.lt Rat.zero eps) (Exists Nat (fun (n0 : Nat) => (forall (n : Nat), (Nat.le n0 n) -> (Rat.lt (Rat.add ((x.seq) n) eps) ((z.seq) n)))))))) w hall
+
 theorem real_le_refl (given x : Real) : Real.le x x := by
   exact Or.inr (Real.lt x x) (Real.eq x x) (real_eq_refl x)
 
